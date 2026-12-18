@@ -23,8 +23,6 @@
  *   ❌ NOT responsible for React state management — that belongs to the
  *      useWallet hook (src/hooks/useWallet.ts).
  */
-import { randomUUID } from 'crypto';
-
 import * as StellarSdk from '@stellar/stellar-sdk';
 
 import { encryptSecretKey, decryptSecretKey, computeChecksum } from './walletCrypto';
@@ -35,7 +33,6 @@ import {
   getNetworkConfigFor,
   isWalletNetworkActive,
 } from '../blockchain/network';
-import { randomUUID } from 'crypto';
 import { walletAPI } from '../api/walletAPI';
 import type {
   WalletAccount,
@@ -48,8 +45,13 @@ import type {
   FeeEstimate,
   WalletNetwork,
 } from '../../types/wallet';
-import { walletAPI } from '../api/walletAPI';
-import { getStellarNetwork } from '../blockchain/network';
+
+function generateWalletUuid(): string {
+  if (typeof globalThis !== 'undefined' && globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 const STORAGE_KEY = 'petchain_wallets';
 
@@ -127,7 +129,7 @@ export class WalletService {
     const { encryptedKey, iv, salt } = await encryptSecretKey(secretKey, pin);
 
     const wallet: WalletAccount = {
-      id: `wallet_${randomUUID()}`,
+      id: `wallet_${generateWalletUuid()}`,
       publicKey,
       encryptedSecretKey: encryptedKey,
       iv,
@@ -136,7 +138,7 @@ export class WalletService {
       type: 'standard',
       network: this.network,
       createdAt: new Date().toISOString(),
-      backupVerified: true,
+      backupVerified: false,
     };
 
     this.persistWallet(wallet);
@@ -397,7 +399,7 @@ export class WalletService {
     const { encryptedKey, iv, salt } = await encryptSecretKey(secretKey, pin);
 
     const wallet: WalletAccount = {
-      id: `wallet_${randomUUID()}`,
+      id: `wallet_${generateWalletUuid()}`,
       publicKey,
       encryptedSecretKey: encryptedKey,
       iv,
@@ -458,7 +460,7 @@ export class WalletService {
     }
 
     const wallet: WalletAccount = {
-      id: `wallet_${randomUUID()}`,
+      id: `wallet_${generateWalletUuid()}`,
       publicKey: backup.publicKey,
       encryptedSecretKey: backup.encryptedKey,
       iv: backup.iv,

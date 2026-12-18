@@ -177,7 +177,7 @@ jobs:
           fi
 
   lighthouse:
-    name: Lighthouse Audit
+    name: Lighthouse Performance Budget Check
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -192,68 +192,35 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build Next.js
-        run: npx next build
+      - name: Build Next.js production bundle
+        run: npm run build
 
-      - name: Run Lighthouse CI
-        uses: treosh/lighthouse-ci-action@v12
-        id: lighthouse
-        with:
-          uploadArtifacts: true
-          temporaryPublicStorage: true
-          configPath: .github/lighthouserc.json
-
-      - name: Check Web Vitals budgets
-        if: always()
+      - name: Run Lighthouse CI collect and upload filesystem reports
+        id: lighthouse_collect
         run: |
-          echo "### 🎯 Core Web Vitals Budget Check" >> "$GITHUB_STEP_SUMMARY"
-          echo '| Metric | Budget | Status |' >> "$GITHUB_STEP_SUMMARY"
-          echo '|--------|--------|--------|' >> "$GITHUB_STEP_SUMMARY"
-          echo '| LCP | ≤ 2500ms | ⏳ Checked below |' >> "$GITHUB_STEP_SUMMARY"
-          echo '| CLS | ≤ 0.1 | ⏳ Checked below |' >> "$GITHUB_STEP_SUMMARY"
-          echo '| INP | ≤ 200ms | ⏳ Checked below |' >> "$GITHUB_STEP_SUMMARY"
-          echo '| TTFB | ≤ 800ms | ⏳ Checked below |' >> "$GITHUB_STEP_SUMMARY"
-          echo '| FCP | ≤ 1800ms | ⏳ Checked below |' >> "$GITHUB_STEP_SUMMARY"
-          echo '' >> "$GITHUB_STEP_SUMMARY"
-          echo 'Budgets defined in `performance-budgets.json`. Lighthouse assertions enforce thresholds.' >> "$GITHUB_STEP_SUMMARY"
+          npx --yes @lhci/cli@0.14.0 collect --config=.github/lighthouserc.json
+          npx --yes @lhci/cli@0.14.0 upload --config=.github/lighthouserc.json
 
-      - name: Format Lighthouse results
+      - name: Enforce Lighthouse assertions (LCP, FID/INP, CLS)
+        id: lighthouse_assert
+        run: npx --yes @lhci/cli@0.14.0 assert --config=.github/lighthouserc.json
+
+      - name: Enforce performance-budgets.json thresholds
+        id: budget_check
+        run: |
+          node scripts/check-lighthouse-budget.mjs performance-budgets.json .lighthouseci | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Lighthouse HTML report artifact
         if: always()
-        uses: actions/github-script@v7
+        uses: actions/upload-artifact@v4
         with:
-          script: |
-            const results = ${{ steps.lighthouse.outputs.manifest }};
-            if (!results || results.length === 0) {
-              core.info('No Lighthouse results found');
-              return;
-            }
-
-            const result = results[0];
-            const summary = result.summary;
-
-            const score = (v) => `${Math.round(v * 100)}`;
-            const emoji = (v) => v >= 0.9 ? '🟢' : v >= 0.5 ? '🟡' : '🔴';
-
-            const body = `## ⚡ Lighthouse Performance Report
-
-            | Category | Score |
-            |----------|-------|
-            | ${emoji(summary.performance)} Performance | ${score(summary.performance)} |
-            | ${emoji(summary.accessibility)} Accessibility | ${score(summary.accessibility)} |
-            | ${emoji(summary['best-practices'])} Best Practices | ${score(summary['best-practices'])} |
-            | ${emoji(summary.seo)} SEO | ${score(summary.seo)} |
-
-            📊 [Full Report](${result.url})`;
-
-            if (context.issue?.number || context.payload?.pull_request?.number) {
-              const issueNumber = context.issue?.number || context.payload.pull_request.number;
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issueNumber,
-                body
-              });
-            }
+          name: lighthouse-html-report
+          path: |
+            .lighthouseci/*.html
+            .lighthouseci/reports/*.html
+            .lighthouseci/lhr-*.json
+          if-no-files-found: warn
+          retention-days: 14
 
   emergency-profile-budget:
     name: Emergency Profile Performance Budget

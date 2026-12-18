@@ -306,6 +306,80 @@ jobs:
             --data "{\"text\":\":rotating_light: Database backup verification failed in ${{ github.repository }} (${{ github.ref_name }}). Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" \
             "$SLACK_WEBHOOK_URL"
 
+  e2e-and-a11y:
+    name: E2E (Wallet, QR Scan) & Accessibility Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Jest accessibility (axe-core) tests
+        run: npm run check:a11y
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Wallet, QR Scan, and WCAG 2.1 AA E2E tests
+        run: npx playwright test tests/e2e/wallet.spec.ts tests/e2e/qr-scan.spec.ts tests/e2e/a11y-audit.spec.ts
+
+      - name: Upload Playwright E2E report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-wallet-qr-a11y-report
+          path: playwright-report/
+          retention-days: 7
+
+  lighthouse-performance-budget:
+    name: Lighthouse Performance Budget
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build production app
+        run: npm run build
+
+      - name: Run Lighthouse CI on production build
+        run: |
+          npx --yes @lhci/cli@0.14.0 collect --config=.github/lighthouserc.json
+          npx --yes @lhci/cli@0.14.0 upload --config=.github/lighthouserc.json
+          npx --yes @lhci/cli@0.14.0 assert --config=.github/lighthouserc.json
+
+      - name: Enforce performance-budgets.json thresholds
+        run: |
+          node scripts/check-lighthouse-budget.mjs performance-budgets.json .lighthouseci | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Lighthouse HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-html-report
+          path: |
+            .lighthouseci/*.html
+            .lighthouseci/reports/*.html
+            .lighthouseci/lhr-*.json
+          if-no-files-found: warn
+          retention-days: 14
+
   build:
     name: Build All
     uses: ./.github/workflows/reusable-build.yml

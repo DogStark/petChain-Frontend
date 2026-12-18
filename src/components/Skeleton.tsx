@@ -207,11 +207,12 @@ export function RouteLoadingState({
         {label}
       </span>
       <div aria-hidden="true" className="space-y-6">
-      {variant === "dashboard" && <DashboardSkeleton />}
-      {variant === "list" && <ListSkeleton rows={rows} />}
-      {variant === "detail" && <DetailSkeleton />}
-      {variant === "form" && <FormSkeleton rows={rows} />}
-      {variant === "table" && <TableSkeleton rows={rows} />}
+        {variant === "dashboard" && <DashboardSkeleton />}
+        {variant === "list" && <ListSkeleton rows={rows} />}
+        {variant === "detail" && <DetailSkeleton />}
+        {variant === "form" && <FormSkeleton rows={rows} />}
+        {variant === "table" && <TableSkeleton rows={rows} />}
+      </div>
     </div>
   );
 }

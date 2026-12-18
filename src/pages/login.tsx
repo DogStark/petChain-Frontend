@@ -121,7 +121,7 @@ export default function LoginPage() {
 
   if (show2FA) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4">
+      <main id="main-content" className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4">
         <TwoFactorVerify
           email={email}
           password={password}
@@ -129,12 +129,12 @@ export default function LoginPage() {
           onRecover={handle2FARecover}
           onCancel={() => setShow2FA(false)}
         />
-      </div>
+      </main>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-50 px-4 py-12">
+    <main id="main-content" className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-50 px-4 py-12">
       <div className="w-full max-w-sm space-y-8">
         {/* Logo */}
         <div className="flex flex-col items-center gap-3">
@@ -146,9 +146,9 @@ export default function LoginPage() {
             className="rounded-2xl shadow-md"
           />
           <h1 className="text-2xl font-bold text-gray-900">Sign in to PetChain</h1>
-          <p className="text-sm text-gray-500">
+          <p className="text-sm text-gray-700">
             No account?{' '}
-            <Link href="/register" className="font-semibold text-blue-600 hover:text-blue-700">
+            <Link href="/register" className="font-semibold text-blue-700 hover:text-blue-800 underline">
               Create one
             </Link>
           </p>
@@ -194,7 +194,7 @@ export default function LoginPage() {
           <div className="flex justify-end">
             <Link
               href="/forgot-password"
-              className="text-sm text-blue-600 hover:text-blue-700 font-medium min-h-[44px] flex items-center"
+              className="text-sm text-blue-700 hover:text-blue-800 font-medium min-h-[44px] flex items-center underline"
             >
               Forgot password?
             </Link>
@@ -205,7 +205,7 @@ export default function LoginPage() {
           </TouchButton>
         </form>
       </div>
-    </div>
+    </main>
   );
 }
 

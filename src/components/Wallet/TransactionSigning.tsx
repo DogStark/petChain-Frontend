@@ -123,6 +123,7 @@ export default function TransactionSigning({
   const [showPin, setShowPin] = useState(false);
   const [result, setResult] = useState<BroadcastResult | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [showSendConfirmation, setShowSendConfirmation] = useState(false);
   const [receiptCreated, setReceiptCreated] = useState<WalletIntent['idempotencyKey'] | null>(null);
@@ -266,6 +267,7 @@ export default function TransactionSigning({
 
     try {
       submittingRef.current = true;
+      setIsSubmitting(true);
       const res = await onSendPayment(
         pin,
         {
@@ -293,7 +295,7 @@ export default function TransactionSigning({
       setAmount('');
       setMemo('');
       setPin('');
-      lastSubmittedKeyRef.current = null;
+      formKeyRef.current = null;
       announce('Transaction submitted successfully.', 'success');
     } catch (err) {
       // Create durable audit receipt for failed/rejected submission
@@ -303,9 +305,11 @@ export default function TransactionSigning({
         network: isTestnet ? 'TESTNET' : 'PUBLIC',
       });
       setPin('');
+      formKeyRef.current = null;
       announce('Transaction failed. Please try again.', 'error');
     } finally {
       submittingRef.current = false;
+      setIsSubmitting(false);
     }
   }
 
@@ -458,8 +462,8 @@ export default function TransactionSigning({
 
         {/* Memo */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Memo <span className="text-gray-400 font-normal">(optional, max 28 bytes)</span>
+          <label htmlFor="tx-memo" className="block text-sm font-medium text-gray-700 mb-1">
+            Memo <span className="text-gray-500 font-normal">(optional, max 28 bytes)</span>
           </label>
           <input
             id="tx-memo"
@@ -623,7 +627,7 @@ export default function TransactionSigning({
         loading={loading}
         variant="danger"
         network={isTestnet ? 'Testnet' : 'Mainnet'}
-        fee={selectedFee ? `${stroopsToXLM(selectedFee)} XLM` : undefined}
+        fee={selectedFee ? `${stroopsToXlm(selectedFee)} XLM` : undefined}
         details={[
           {
             label: 'Asset',

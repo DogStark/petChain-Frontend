@@ -217,7 +217,7 @@ describe('WalletService', () => {
     it('propagates error when submitTransaction fails', async () => {
       // Point the one-time Horizon.Server implementation at a failing server so
       // the error path is exercised without any real network calls.
-      StellarSdk.Horizon.Server.mockImplementationOnce(() => ({
+      const mockServer = {
         loadAccount: jest.fn().mockResolvedValue({
           balances: [], sequence: '0', signers: [],
           thresholds: { low_threshold: 0, med_threshold: 0, high_threshold: 0 },
@@ -231,7 +231,6 @@ describe('WalletService', () => {
       };
       svc.serverCache.set('TESTNET', mockServer);
 
-      const ws = new WalletService();
       await expect(
         walletService.sendPayment(mockWallet, 'pin', { destination: 'G...', asset: 'XLM', amount: '1' })
       ).rejects.toThrow('network error');

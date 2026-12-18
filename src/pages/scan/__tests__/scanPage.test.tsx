@@ -37,6 +37,7 @@ jest.mock('@/lib/api/qrcodeAPI', () => ({
 jest.mock('@/lib/api/petAPI', () => ({
   petAPI: {
     getPetEmergencyInfo: jest.fn(),
+    getPetEmergencyInfoProjection: jest.fn(),
   },
 }));
 
@@ -81,12 +82,12 @@ describe('ScanPage – error handling & throttling', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(/invalid or no longer active/i),
+        screen.getByText(/invalid, revoked, or no longer active/i),
       ).toBeInTheDocument();
     });
   });
 
-  it('shows "deactivated" message when QR is inactive', async () => {
+  it('shows "revoked" message when QR is inactive', async () => {
     (qrcodeAPI.getOne as jest.Mock).mockResolvedValue({
       qrCodeId: 'QR-INACTIVE',
       petId: 'pet-1',
@@ -99,7 +100,26 @@ describe('ScanPage – error handling & throttling', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(/deactivated by the owner/i),
+        screen.getByText(/revoked or replaced by the owner/i),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('shows "expired" message when QR expiresAt is in the past', async () => {
+    (qrcodeAPI.getOne as jest.Mock).mockResolvedValue({
+      qrCodeId: 'QR-EXPIRED',
+      petId: 'pet-1',
+      isActive: true,
+      expiresAt: '2020-01-01T00:00:00.000Z',
+    });
+    (qrcodeAPI.recordScan as jest.Mock).mockResolvedValue(undefined);
+
+    const { default: ScanPage } = await import('@/pages/scan/[id]');
+    render(<ScanPage profile={null} error={null} />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/expired and is no longer valid/i),
       ).toBeInTheDocument();
     });
   });
@@ -113,7 +133,7 @@ describe('ScanPage – error handling & throttling', () => {
       customMessage: 'Help my dog!',
     });
     (qrcodeAPI.recordScan as jest.Mock).mockResolvedValue(undefined);
-    (petAPI.getPetEmergencyInfo as jest.Mock).mockResolvedValue({
+    (petAPI.getPetEmergencyInfoProjection as jest.Mock).mockResolvedValue({
       petId: 'pet-1',
       contacts: [],
       medicalNotes: 'Allergic to penicillin',
@@ -124,6 +144,7 @@ describe('ScanPage – error handling & throttling', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/help my dog/i)).toBeInTheDocument();
+      expect(screen.getByText(/allergic to penicillin/i)).toBeInTheDocument();
     });
   });
 

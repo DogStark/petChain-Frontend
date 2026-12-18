@@ -3,6 +3,7 @@ import Head from "next/head";
 import { useState } from "react";
 import { GetServerSideProps } from 'next';
 import Link from "next/link";
+import Dialog from "@/components/ui/Dialog";
 
 const FEATURES = [
   {
@@ -72,6 +73,10 @@ export default function Home() {
         <meta property="og:description" content="Decentralized, private, and vet-ready health tracking for your pet." />
         <meta property="og:type" content="website" />
       </Head>
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+      <main id="main-content" className="flex-1">
       {/* Hero Section */}
       <section className="flex flex-col items-center justify-center py-16 px-4 text-center">
         <div className="mb-6">
@@ -87,16 +92,16 @@ export default function Home() {
         <h1 className="text-5xl md:text-6xl font-extrabold text-blue-700 mb-4 drop-shadow-sm">
           PetChain
         </h1>
-        <div className="text-xl md:text-2xl text-gray-700 max-w-2xl mb-6">
+        <div className="text-xl md:text-2xl text-gray-800 max-w-2xl mb-6">
           <span>
             Smart, secure, and always-available health tracking for your pet.{" "}
             <br />
           </span>
-          <div className="relative w-full overflow--hidden mt-4">
+          <div className="relative w-full overflow-hidden mt-4">
             <div className="animate-marquee whitespace-nowrap">
-              <span className="inline-block bg-gradient-to-r from-blue-400 via-pink-400 to-green-400 bg-clip-text text-transparent font-bold px-6 py-2 rounded-full shadow-md text-2xl md:text-3xl">
-                Decentralized, Private & Vet-Ready. &nbsp; Decentralized,
-                Private & Vet-Ready. &nbsp; Decentralized, Private & Vet-Ready.
+              <span className="inline-block text-blue-800 font-bold px-6 py-2 rounded-full shadow-md text-2xl md:text-3xl bg-white/80">
+                Decentralized, Private &amp; Vet-Ready. &nbsp; Decentralized,
+                Private &amp; Vet-Ready. &nbsp; Decentralized, Private &amp; Vet-Ready.
               </span>
             </div>
           </div>
@@ -169,46 +174,62 @@ export default function Home() {
           </div>
         </div>
       </section>
+      </main>
 
       {/* Footer */}
-      <footer className="text-center text-gray-500 py-6 mt-auto">
+      <footer className="text-center text-gray-700 py-6 mt-auto">
         <div className="flex flex-col md:flex-row items-center justify-center gap-4">
           <span>© 2024 PetChain. MIT License.</span>
         </div>
       </footer>
 
       {/* Feature Modal */}
-      {modal.open && modal.feature && (
-        <Modal onClose={() => setModal({ open: false })}>
+      <Dialog
+        isOpen={Boolean(modal.open && modal.feature)}
+        onClose={() => setModal({ open: false })}
+        titleId="feature-modal-title"
+        className="bg-white rounded-3xl shadow-2xl p-0 relative animate-fade-in max-w-md w-full"
+      >
+        {modal.feature && (
           <div className="p-6 max-w-md mx-auto">
+            <button
+              type="button"
+              className="absolute top-3 right-3 text-gray-600 hover:text-blue-700 text-2xl font-bold rounded-lg p-1"
+              onClick={() => setModal({ open: false })}
+              aria-label="Close modal"
+            >
+              ×
+            </button>
             <div className="flex items-center mb-4">
-              <span className="text-4xl mr-3">{modal.feature.icon}</span>
-              <h3 className="text-2xl font-bold text-blue-700">
+              <span className="text-4xl mr-3" aria-hidden="true">
+                {modal.feature.icon}
+              </span>
+              <h2 id="feature-modal-title" className="text-2xl font-bold text-blue-800">
                 {modal.feature.title}
-              </h3>
+              </h2>
             </div>
             <p className="text-gray-700 text-lg mb-4">
               {modal.feature.details}
             </p>
-            {/* If it's the task card, show a link to the page instead of just closing */}
             {modal.feature.title === "Active Session Manager" ? (
               <Link
                 href="/sessions"
-                className="mt-2 inline-block px-6 py-2 bg-indigo-600 text-white rounded-full font-semibold hover:bg-indigo-700 transition-all"
+                className="mt-2 inline-block px-6 py-2 bg-indigo-700 text-white rounded-full font-semibold hover:bg-indigo-800 transition-all"
               >
                 Manage Sessions
               </Link>
             ) : (
               <button
-                className="mt-2 px-6 py-2 bg-blue-600 text-white rounded-full font-semibold hover:bg-blue-700 transition-all"
+                type="button"
+                className="mt-2 px-6 py-2 bg-blue-700 text-white rounded-full font-semibold hover:bg-blue-800 transition-all"
                 onClick={() => setModal({ open: false })}
               >
                 Close
               </button>
             )}
           </div>
-        </Modal>
-      )}
+        )}
+      </Dialog>
     </div>
   );
 }
@@ -226,47 +247,24 @@ function FeatureCard({
 }) {
   return (
     <button
-      className="bg-white rounded-2xl shadow-md p-6 flex flex-col items-center text-center transition-all focus:outline-none focus:ring-2 focus:ring-blue-300
+      className="bg-white rounded-2xl shadow-md p-6 flex flex-col items-center text-center transition-all focus-visible:ring-2 focus-visible:ring-blue-600
         hover:scale-105 hover:shadow-2xl hover:bg-blue-50 group"
       onClick={onClick}
       type="button"
     >
-      <div className="text-4xl mb-3 transition-transform group-hover:scale-125 group-hover:-rotate-6">
+      <div className="text-4xl mb-3 transition-transform group-hover:scale-125 group-hover:-rotate-6" aria-hidden="true">
         {icon}
       </div>
-      <h3 className="text-xl font-semibold text-blue-700 mb-2 group-hover:text-blue-900 transition-colors">
+      <h3 className="text-xl font-semibold text-blue-800 mb-2 group-hover:text-blue-900 transition-colors">
         {title}
       </h3>
-      <p className="text-gray-600 transition-colors group-hover:text-blue-700">
+      <p className="text-gray-700 transition-colors group-hover:text-blue-800">
         {desc}
       </p>
-      <span className="mt-2 text-xs text-blue-400 opacity-0 group-hover:opacity-100 transition-opacity">
+      <span className="mt-2 text-xs text-blue-700 font-medium opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity">
         Click for more info
       </span>
     </button>
-  );
-}
-
-function Modal({
-  children,
-  onClose,
-}: {
-  children: React.ReactNode;
-  onClose: () => void;
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm">
-      <div className="bg-white rounded-3xl shadow-2xl p-0 relative animate-fade-in">
-        <button
-          className="absolute top-3 right-3 text-gray-400 hover:text-blue-600 text-2xl font-bold focus:outline-none"
-          onClick={onClose}
-          aria-label="Close modal"
-        >
-          ×
-        </button>
-        {children}
-      </div>
-    </div>
   );
 }
 

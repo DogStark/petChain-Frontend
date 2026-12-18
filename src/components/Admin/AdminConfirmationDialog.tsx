@@ -113,7 +113,7 @@ export default function AdminConfirmationDialog({
     };
   }, [open]);
 
-  // Escape to cancel
+  // Escape to cancel + Tab focus trap
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -127,6 +127,38 @@ export default function AdminConfirmationDialog({
             outcome: 'cancelled',
             timestamp: new Date().toISOString(),
           });
+        }
+        return;
+      }
+
+      if (e.key !== 'Tab') return;
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      );
+
+      if (focusable.length === 0) {
+        e.preventDefault();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+
+      if (e.shiftKey) {
+        if (active === first || !dialog.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else {
+        if (active === last || !dialog.contains(active)) {
+          e.preventDefault();
+          first.focus();
         }
       }
     };
@@ -216,7 +248,7 @@ export default function AdminConfirmationDialog({
           {/* Header */}
           <div className="flex items-start gap-4 mb-4">
             <div className="flex-shrink-0 w-10 h-10 rounded-full bg-red-50 flex items-center justify-center">
-              <AlertTriangle className="w-5 h-5 text-red-500" />
+              <AlertTriangle className="w-5 h-5 text-red-500" aria-hidden="true" />
             </div>
             <div className="flex-1 min-w-0">
               <h2
