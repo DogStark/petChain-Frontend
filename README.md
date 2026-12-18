@@ -275,3 +275,9 @@ PetChain is licensed under the MIT License.
 
 <!-- handsoff-issue-1546 -->
 - #1546: Add admin dashboard for vet verification queue management
+
+<!-- handsoff-issue-1525 -->
+- #1525: Add prescription refill request workflow
+
+<!-- handsoff-issue-1553 -->
+- #1553: Add financial analytics export for clinic billing reports
