@@ -404,6 +404,12 @@ export async function fullTextSearch(
 // Health check
 // ---------------------------------------------------------------------------
 
+export interface DependencyHealth {
+  status: 'up' | 'down' | 'degraded';
+  latency_ms: number;
+  last_checked: string;
+}
+
 /** Returns true if the Elasticsearch cluster is reachable. */
 export async function isHealthy(): Promise<boolean> {
   try {
@@ -411,5 +417,29 @@ export async function isHealthy(): Promise<boolean> {
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Detailed Elasticsearch health probe for the /health/detailed endpoint.
+ * Bounded by a short timeout so the overall health check stays under 500ms.
+ */
+export async function checkHealth(timeoutMs = 400): Promise<DependencyHealth> {
+  const start = Date.now();
+  const lastChecked = new Date().toISOString();
+  try {
+    const result = await Promise.race([
+      esClient.cluster.health(),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Elasticsearch health check timed out')), timeoutMs),
+      ),
+    ]);
+    const latency = Date.now() - start;
+    const clusterStatus = (result as any)?.status;
+    const status: DependencyHealth['status'] =
+      clusterStatus === 'red' ? 'down' : clusterStatus === 'yellow' ? 'degraded' : 'up';
+    return { status, latency_ms: latency, last_checked: lastChecked };
+  } catch {
+    return { status: 'down', latency_ms: Date.now() - start, last_checked: lastChecked };
   }
 }
