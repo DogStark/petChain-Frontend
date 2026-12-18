@@ -272,3 +272,6 @@ PetChain is licensed under the MIT License.
 
 <!-- handsoff-issue-1130 -->
 - #1130: [Frontend] Add a wallet activity export with ledger verification
+
+<!-- handsoff-issue-1137 -->
+- #1137: [Frontend] Add dashboard drill-down from aggregate chart points
