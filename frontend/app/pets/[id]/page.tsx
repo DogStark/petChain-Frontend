@@ -66,8 +66,13 @@ export default function PetProfilePage({ pet }: PetProfilePageProps) {
   const [shareStatus, setShareStatus] = useState<string | null>(null);
   const [form, setForm] = useState({
     lastSeenLocation: '',
+    lastSeenLat: '',
+    lastSeenLng: '',
+    lastSeenAt: '',
+    distinguishingFeatures: '',
     contactInfo: '',
     notes: '',
+    alertRadiusKm: '5',
   });
 
   const loadReport = useCallback(async () => {
@@ -156,14 +161,24 @@ export default function PetProfilePage({ pet }: PetProfilePageProps) {
     setError(null);
     setStatusMessage(null);
     try {
+      const lat = form.lastSeenLat.trim() ? Number(form.lastSeenLat) : undefined;
+      const lng = form.lastSeenLng.trim() ? Number(form.lastSeenLng) : undefined;
+      const radiusKm = form.alertRadiusKm.trim() ? Number(form.alertRadiusKm) : undefined;
       const created = await createLostPetReport(petId, {
         lastSeenLocation: form.lastSeenLocation.trim(),
+        lastSeenLat: Number.isFinite(lat) ? lat : undefined,
+        lastSeenLng: Number.isFinite(lng) ? lng : undefined,
+        lastSeenAt: form.lastSeenAt || undefined,
+        distinguishingFeatures: form.distinguishingFeatures.trim() || undefined,
         contactInfo: form.contactInfo.trim(),
         notes: form.notes.trim(),
+        alertRadiusKm: Number.isFinite(radiusKm) ? radiusKm : undefined,
       });
       setReport(created);
       setShowForm(false);
-      setStatusMessage('Lost-pet alert is now active.');
+      setStatusMessage(
+        'Lost-pet alert is now active. Community members within the alert radius have been notified.'
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create lost-pet alert.');
     } finally {
@@ -179,7 +194,7 @@ export default function PetProfilePage({ pet }: PetProfilePageProps) {
     try {
       await closeLostPetReport(petId);
       setReport(null);
-      setStatusMessage('Lost-pet alert closed. Welcome home!');
+      setStatusMessage('Lost-pet alert closed. Subscribers have been notified that the pet was found.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to close lost-pet alert.');
     } finally {
@@ -236,7 +251,7 @@ export default function PetProfilePage({ pet }: PetProfilePageProps) {
           <div className="lost-pet__active">
             <p role="status">
               This pet is marked missing. The alert is visible on the emergency scan
-              page.
+              page and on the clinics map.
             </p>
             {publicDetails ? <PublicDetailsPreview report={publicDetails} /> : null}
             <button
@@ -245,7 +260,7 @@ export default function PetProfilePage({ pet }: PetProfilePageProps) {
               disabled={submitting}
               aria-busy={submitting}
             >
-              {submitting ? 'Closing alert…' : 'Mark as recovered and close alert'}
+              {submitting ? 'Closing alert…' : 'Mark as Found'}
             </button>
           </div>
         ) : showForm ? (
@@ -254,7 +269,7 @@ export default function PetProfilePage({ pet }: PetProfilePageProps) {
               These details will be shown publicly on the emergency scan page while
               the alert is active. Your emergency medical profile stays private.
             </p>
-            <label htmlFor="lastSeenLocation">Last seen location</label>
+            <label htmlFor="lastSeenLocation">Last seen location (map pin)</label>
             <input
               id="lastSeenLocation"
               name="lastSeenLocation"
@@ -262,7 +277,55 @@ export default function PetProfilePage({ pet }: PetProfilePageProps) {
               onChange={(e) =>
                 setForm((prev) => ({ ...prev, lastSeenLocation: e.target.value }))
               }
+              placeholder="e.g. 123 Main St, Springfield"
               required
+            />
+            <div className="lost-pet__coords">
+              <label htmlFor="lastSeenLat">Latitude</label>
+              <input
+                id="lastSeenLat"
+                name="lastSeenLat"
+                type="number"
+                step="any"
+                value={form.lastSeenLat}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, lastSeenLat: e.target.value }))
+                }
+                placeholder="e.g. 39.7817"
+              />
+              <label htmlFor="lastSeenLng">Longitude</label>
+              <input
+                id="lastSeenLng"
+                name="lastSeenLng"
+                type="number"
+                step="any"
+                value={form.lastSeenLng}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, lastSeenLng: e.target.value }))
+                }
+                placeholder="e.g. -89.6501"
+              />
+            </div>
+            <label htmlFor="lastSeenAt">Date and time last seen</label>
+            <input
+              id="lastSeenAt"
+              name="lastSeenAt"
+              type="datetime-local"
+              value={form.lastSeenAt}
+              onChange={(e) =>
+                setForm((prev) => ({ ...prev, lastSeenAt: e.target.value }))
+              }
+              required
+            />
+            <label htmlFor="distinguishingFeatures">Distinguishing features</label>
+            <textarea
+              id="distinguishingFeatures"
+              name="distinguishingFeatures"
+              value={form.distinguishingFeatures}
+              onChange={(e) =>
+                setForm((prev) => ({ ...prev, distinguishingFeatures: e.target.value }))
+              }
+              placeholder="e.g. red collar, white patch on left ear"
             />
             <label htmlFor="contactInfo">Contact info for finders</label>
             <input
@@ -273,6 +336,18 @@ export default function PetProfilePage({ pet }: PetProfilePageProps) {
                 setForm((prev) => ({ ...prev, contactInfo: e.target.value }))
               }
               required
+            />
+            <label htmlFor="alertRadiusKm">Community alert radius (km)</label>
+            <input
+              id="alertRadiusKm"
+              name="alertRadiusKm"
+              type="number"
+              min="1"
+              step="1"
+              value={form.alertRadiusKm}
+              onChange={(e) =>
+                setForm((prev) => ({ ...prev, alertRadiusKm: e.target.value }))
+              }
             />
             <label htmlFor="notes">Notes (optional)</label>
             <textarea
@@ -298,7 +373,7 @@ export default function PetProfilePage({ pet }: PetProfilePageProps) {
           <div className="lost-pet__idle">
             <p>This pet is not currently marked missing.</p>
             <button type="button" onClick={() => setShowForm(true)}>
-              Mark pet as missing
+              Report as Lost
             </button>
           </div>
         )}

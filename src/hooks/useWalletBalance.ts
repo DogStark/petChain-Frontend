@@ -3,8 +3,18 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { walletBalanceService } from '../services/walletBalance';
 import type { AccountBalance, BalanceInfo } from '../services/walletBalance';
 
+export interface WalletAsset {
+  assetCode: string;
+  assetType: string;
+  issuer?: string;
+  balance: string;
+  fiatEquivalent?: number;
+  fiatCurrency?: string;
+}
+
 export interface UseWalletBalanceReturn {
   balance: AccountBalance | null;
+  assets: WalletAsset[];
   isLoading: boolean;
   error: string | null;
   isLowBalance: boolean;
@@ -98,8 +108,20 @@ export function useWalletBalance(
 
   const isLowBalance = balance ? walletBalanceService.isLowBalance(balance) : false;
 
+  const assets: WalletAsset[] = balance
+    ? balance.balances.map((b) => ({
+        assetCode: b.assetCode,
+        assetType: b.assetType,
+        issuer: b.issuer,
+        balance: b.balance,
+        fiatEquivalent: b.fiatEquivalent,
+        fiatCurrency: b.fiatCurrency,
+      }))
+    : [];
+
   return {
     balance,
+    assets,
     isLoading,
     error,
     isLowBalance,
