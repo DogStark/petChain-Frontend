@@ -3,13 +3,14 @@ import { NextResponse } from 'next/server';
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
-const SEARCHABLE_INDICES = ['pets', 'vets', 'medical_records'] as const;
+const SEARCHABLE_INDICES = ['pets', 'vets', 'medical_records', 'clinics'] as const;
 type SearchableType = (typeof SEARCHABLE_INDICES)[number] | 'all';
 
 const INDEX_FIELDS: Record<string, string[]> = {
-  pets: ['name^3', 'breed^2', 'description', 'species', 'color'],
+  pets: ['name^3', 'breed^2', 'breedDescription^2', 'description', 'species', 'color', 'medicalConditions'],
   vets: ['vetName^3', 'clinicName^2', 'specializations', 'city', 'state'],
-  medical_records: ['diagnosis^2', 'treatment^2', 'notes', 'recordType'],
+  medical_records: ['diagnosis^2', 'treatment^2', 'notes', 'recordType', 'conditions'],
+  clinics: ['clinicName^3', 'description^2', 'address', 'city', 'state', 'services'],
 };
 
 const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
@@ -120,7 +121,7 @@ export async function GET(request: Request) {
 
   if (indices.length === 0) {
     return NextResponse.json(
-      { error: `Invalid type. Must be one of: pet, vet, record, or omit for all` },
+      { error: `Invalid type. Must be one of: pet, vet, record, clinic, or omit for all` },
       { status: 400 },
     );
   }
@@ -147,8 +148,10 @@ export async function GET(request: Request) {
         },
         sort: parseSort(sort),
         highlight: {
+          pre_tags: ['<mark>'],
+          post_tags: ['</mark>'],
           fields: Object.fromEntries(
-            INDEX_FIELDS[index].map((f) => [f.replace(/\^\d+$/, ''), {}]),
+            INDEX_FIELDS[index].map((f) => [f.replace(/\^\d+$/, ''), { fragment_size: 150, number_of_fragments: 3 }]),
           ),
         },
       },
@@ -194,6 +197,7 @@ export async function GET(request: Request) {
       limit,
       offset,
       totalHits,
+      hasMore: offset + limit < totalHits,
       results,
     });
   } catch (err: any) {

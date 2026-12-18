@@ -25,6 +25,7 @@ export default esClient;
 export const INDEX_PETS = 'pets';
 export const INDEX_VETS = 'vets';
 export const INDEX_MEDICAL_RECORDS = 'medical_records';
+export const INDEX_CLINICS = 'clinics';
 
 const INDEX_MAPPINGS: Record<string, object> = {
   [INDEX_PETS]: {
@@ -33,6 +34,7 @@ const INDEX_MAPPINGS: Record<string, object> = {
         name: { type: 'text', fields: { keyword: { type: 'keyword' } } },
         species: { type: 'keyword' },
         breed: { type: 'text', fields: { keyword: { type: 'keyword' } } },
+        breedDescription: { type: 'text' },
         color: { type: 'keyword' },
         gender: { type: 'keyword' },
         dateOfBirth: { type: 'date' },
@@ -68,6 +70,18 @@ const INDEX_MAPPINGS: Record<string, object> = {
       },
     },
   },
+  [INDEX_CLINICS]: {
+    mappings: {
+      properties: {
+        clinicName: { type: 'text', fields: { keyword: { type: 'keyword' } } },
+        description: { type: 'text' },
+        address: { type: 'text' },
+        city: { type: 'keyword' },
+        state: { type: 'keyword' },
+        location: { type: 'geo_point' },
+      },
+    },
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -94,7 +108,7 @@ export async function ensureIndex(index: string): Promise<void> {
 /** Create all application indices. */
 export async function ensureAllIndices(): Promise<void> {
   await Promise.all(
-    [INDEX_PETS, INDEX_VETS, INDEX_MEDICAL_RECORDS].map(ensureIndex),
+    [INDEX_PETS, INDEX_VETS, INDEX_MEDICAL_RECORDS, INDEX_CLINICS].map(ensureIndex),
   );
 }
 
@@ -150,6 +164,7 @@ export interface SearchOptions {
   size?: number;
   sort?: object[];
   aggs?: object;
+  highlight?: object;
 }
 
 export interface SearchResponse<T = Record<string, unknown>> {
@@ -173,6 +188,7 @@ export async function search<T = Record<string, unknown>>(
         query: opts.query,
         ...(opts.sort ? { sort: opts.sort } : {}),
         ...(opts.aggs ? { aggs: opts.aggs } : {}),
+        ...(opts.highlight ? { highlight: opts.highlight } : {}),
       },
     });
 
@@ -182,6 +198,7 @@ export async function search<T = Record<string, unknown>>(
       ...h._source,
       _id: h._id,
       _score: h._score,
+      ...(h.highlight ? { _highlight: h.highlight } : {}),
     }));
 
     return {
@@ -206,6 +223,180 @@ export function buildBoolQuery(
       must: mustClauses.length ? mustClauses : [{ match_all: {} }],
       filter: filterClauses,
     },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Full-text search across pets, medical records, clinics and vets
+// ---------------------------------------------------------------------------
+
+export type SearchResultType = 'pet' | 'medical_record' | 'clinic' | 'vet';
+
+export interface FullTextSearchHit {
+  type: SearchResultType;
+  id: string;
+  score: number;
+  title: string;
+  subtitle?: string;
+  highlights: Record<string, string[]>;
+  source: Record<string, unknown>;
+}
+
+export interface FullTextSearchGroup {
+  type: SearchResultType;
+  total: number;
+  hits: FullTextSearchHit[];
+}
+
+export interface FullTextSearchOptions {
+  query: string;
+  from?: number;
+  size?: number;
+  types?: SearchResultType[];
+}
+
+export interface FullTextSearchResponse {
+  query: string;
+  total: number;
+  searchTime: number;
+  groups: FullTextSearchGroup[];
+  hits: FullTextSearchHit[];
+  hasMore: boolean;
+  nextFrom: number;
+}
+
+const SEARCH_TYPE_CONFIG: Record<
+  SearchResultType,
+  { index: string; fields: string[]; titleField: string; subtitleField?: string }
+> = {
+  pet: {
+    index: INDEX_PETS,
+    fields: ['name^3', 'breed^2', 'breedDescription', 'species', 'microchipNumber'],
+    titleField: 'name',
+    subtitleField: 'breed',
+  },
+  medical_record: {
+    index: INDEX_MEDICAL_RECORDS,
+    fields: ['diagnosis^3', 'treatment^2', 'notes', 'recordType'],
+    titleField: 'diagnosis',
+    subtitleField: 'treatment',
+  },
+  clinic: {
+    index: INDEX_CLINICS,
+    fields: ['clinicName^3', 'description^2', 'address', 'city', 'state'],
+    titleField: 'clinicName',
+    subtitleField: 'city',
+  },
+  vet: {
+    index: INDEX_VETS,
+    fields: ['vetName^3', 'clinicName^2', 'specializations', 'address', 'city'],
+    titleField: 'vetName',
+    subtitleField: 'clinicName',
+  },
+};
+
+const DEFAULT_SEARCH_TYPES: SearchResultType[] = [
+  'pet',
+  'medical_record',
+  'clinic',
+  'vet',
+];
+
+/**
+ * Full-text search across pets, medical records, clinics and vets.
+ * Results are grouped by type and include highlighted matched terms.
+ * Supports pagination via `from`/`size` for infinite scroll consumers.
+ */
+export async function fullTextSearch(
+  opts: FullTextSearchOptions,
+): Promise<FullTextSearchResponse> {
+  const start = Date.now();
+  const query = (opts.query ?? '').trim();
+  const from = Math.max(0, opts.from ?? 0);
+  const size = Math.min(Math.max(1, opts.size ?? 10), 100);
+  const types = (opts.types && opts.types.length ? opts.types : DEFAULT_SEARCH_TYPES).filter(
+    (t): t is SearchResultType => t in SEARCH_TYPE_CONFIG,
+  );
+
+  if (!query) {
+    return {
+      query,
+      total: 0,
+      searchTime: 0,
+      groups: [],
+      hits: [],
+      hasMore: false,
+      nextFrom: from,
+    };
+  }
+
+  const perTypeSize = Math.max(size, 10);
+
+  const responses = await Promise.all(
+    types.map(async (type) => {
+      const cfg = SEARCH_TYPE_CONFIG[type];
+      try {
+        const res = await search<Record<string, unknown>>({
+          index: cfg.index,
+          from,
+          size: perTypeSize,
+          query: {
+            multi_match: {
+              query,
+              fields: cfg.fields,
+              type: 'best_fields',
+              fuzziness: 'AUTO',
+            },
+          },
+          highlight: {
+            pre_tags: ['<em>'],
+            post_tags: ['</em>'],
+            fields: cfg.fields.reduce<Record<string, object>>((acc, f) => {
+              const field = f.split('^')[0];
+              acc[field] = { fragment_size: 150, number_of_fragments: 3 };
+              return acc;
+            }, {}),
+          },
+        });
+
+        const hits: FullTextSearchHit[] = res.results.map((r: any) => ({
+          type,
+          id: String(r._id ?? ''),
+          score: Number(r._score ?? 0),
+          title: String(r[cfg.titleField] ?? ''),
+          subtitle: cfg.subtitleField ? String(r[cfg.subtitleField] ?? '') : undefined,
+          highlights: (r._highlight ?? {}) as Record<string, string[]>,
+          source: r,
+        }));
+
+        return { type, total: res.total, hits };
+      } catch (err) {
+        logger.error(`Full-text search failed for type "${type}"`, err);
+        return { type, total: 0, hits: [] as FullTextSearchHit[] };
+      }
+    }),
+  );
+
+  const groups: FullTextSearchGroup[] = responses
+    .filter((r) => r.hits.length > 0)
+    .map((r) => ({ type: r.type, total: r.total, hits: r.hits }));
+
+  const hits = responses
+    .flatMap((r) => r.hits)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, size);
+
+  const total = responses.reduce((sum, r) => sum + r.total, 0);
+  const hasMore = responses.some((r) => r.hits.length >= perTypeSize);
+
+  return {
+    query,
+    total,
+    searchTime: Date.now() - start,
+    groups,
+    hits,
+    hasMore,
+    nextFrom: from + size,
   };
 }
 

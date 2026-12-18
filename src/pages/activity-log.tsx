@@ -52,8 +52,94 @@ const ACTION_ICONS: Record<string, string> = {
 
 const RETENTION_DAYS = 90;
 
+interface ActivityLogExportOptions {
+  entries: ActivityLog[];
+  dateFrom?: string;
+  dateTo?: string;
+  filter: string;
+}
+
 function isWithinRetention(dateStr: string): boolean {
   return Date.now() - new Date(dateStr).getTime() <= RETENTION_DAYS * 24 * 60 * 60 * 1000;
+}
+
+function escapePdfText(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+}
+
+function buildActivityLogPdf({ entries, dateFrom, dateTo, filter }: ActivityLogExportOptions): Blob {
+  const lines: string[] = [];
+  lines.push('PetChain Activity Log');
+  lines.push(`Filter: ${filter === 'all' ? 'All' : filter.replace(/_/g, ' ')}`);
+  if (dateFrom || dateTo) {
+    lines.push(`Date range: ${dateFrom || 'start'} to ${dateTo || 'now'}`);
+  }
+  lines.push(`Exported: ${formatDateTime(new Date().toISOString())}`);
+  lines.push('');
+
+  if (entries.length === 0) {
+    lines.push('No activity entries in the selected range.');
+  }
+
+  entries.forEach((log) => {
+    lines.push(`${formatDateTime(log.createdAt)} - ${log.activityType.replace(/_/g, ' ')}`);
+    if (log.description) lines.push(`  ${log.description}`);
+    const meta: string[] = [];
+    if (log.ipAddress) meta.push(`IP: ${log.ipAddress}`);
+    if (log.deviceId) meta.push(`Device: ${log.deviceId}`);
+    if (log.isSuspicious) meta.push('Suspicious');
+    if (meta.length > 0) lines.push(`  ${meta.join(' | ')}`);
+    lines.push('');
+  });
+
+  const pageWidth = 612;
+  const pageHeight = 792;
+  const margin = 48;
+  const lineHeight = 14;
+  const maxLinesPerPage = Math.floor((pageHeight - margin * 2) / lineHeight);
+  const pages: string[][] = [];
+  for (let i = 0; i < lines.length; i += maxLinesPerPage) {
+    pages.push(lines.slice(i, i + maxLinesPerPage));
+  }
+  if (pages.length === 0) pages.push(['PetChain Activity Log']);
+
+  const objects: string[] = [];
+  const pageObjectIds: number[] = [];
+  const fontObjectId = 3;
+  let nextId = 4;
+
+  pages.forEach((pageLines) => {
+    const content = pageLines
+      .map((line, idx) => {
+        const y = pageHeight - margin - idx * lineHeight;
+        return `BT /F1 10 Tf ${margin} ${y} Td (${escapePdfText(line)}) Tj ET`;
+      })
+      .join('\n');
+    const contentId = nextId++;
+    const pageId = nextId++;
+    objects[contentId] = `<< /Length ${content.length} >>\nstream\n${content}\nendstream`;
+    objects[pageId] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /F1 ${fontObjectId} 0 R >> >> /Contents ${contentId} 0 R >>`;
+    pageObjectIds.push(pageId);
+  });
+
+  objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+  objects[2] = `<< /Type /Pages /Kids [${pageObjectIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageObjectIds.length} >>`;
+  objects[fontObjectId] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
+
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  for (let id = 1; id < nextId; id++) {
+    offsets[id] = pdf.length;
+    pdf += `${id} 0 obj\n${objects[id]}\nendobj\n`;
+  }
+  const xrefOffset = pdf.length;
+  pdf += `xref\n0 ${nextId}\n0000000000 65535 f \n`;
+  for (let id = 1; id < nextId; id++) {
+    pdf += `${String(offsets[id]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${nextId} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+
+  return new Blob([pdf], { type: 'application/pdf' });
 }
 
 export default function ActivityLogPage() {
@@ -61,8 +147,11 @@ export default function ActivityLogPage() {
   const router = useRouter();
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [filter, setFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
   const [hasMore, setHasMore] = useState(true);
@@ -110,6 +199,13 @@ export default function ActivityLogPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, filter]);
 
+  const visibleLogs = logs.filter((log) => {
+    const created = new Date(log.createdAt).getTime();
+    if (dateFrom && created < new Date(`${dateFrom}T00:00:00`).getTime()) return false;
+    if (dateTo && created > new Date(`${dateTo}T23:59:59.999`).getTime()) return false;
+    return true;
+  });
+
   const handleExport = async () => {
     try {
       setExporting(true);
@@ -129,6 +225,30 @@ export default function ActivityLogPage() {
     }
   };
 
+  const handleExportPdf = () => {
+    try {
+      setExportingPdf(true);
+      const blob = buildActivityLogPdf({
+        entries: visibleLogs,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
+        filter,
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `activity-log-${new Date().toISOString().split('T')[0]}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      setError(err?.message || 'PDF export failed');
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
   return (
     <>
       <Head>
@@ -145,13 +265,23 @@ export default function ActivityLogPage() {
                 Audit trail of your account actions · last {RETENTION_DAYS} days
               </p>
             </div>
-            <button
-              className={styles.exportBtn}
-              onClick={handleExport}
-              disabled={exporting || loading}
-            >
-              {exporting ? 'Exporting…' : '⬇ Export CSV'}
-            </button>
+            <div>
+              <button
+                className={styles.exportBtn}
+                onClick={handleExport}
+                disabled={exporting || loading}
+              >
+                {exporting ? 'Exporting…' : '⬇ Export CSV'}
+              </button>
+              <button
+                className={styles.exportBtn}
+                onClick={handleExportPdf}
+                disabled={exportingPdf || loading}
+                aria-label="Export activity log as PDF"
+              >
+                {exportingPdf ? 'Exporting…' : '⬇ Export PDF'}
+              </button>
+            </div>
           </div>
 
           {/* Filter bar */}
@@ -167,19 +297,40 @@ export default function ActivityLogPage() {
             ))}
           </div>
 
+          <div className={styles.filterBar}>
+            <label>
+              From{' '}
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                aria-label="Filter activity log from date"
+              />
+            </label>
+            <label>
+              To{' '}
+              <input
+                type="date"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                aria-label="Filter activity log to date"
+              />
+            </label>
+          </div>
+
           {error && <div className={styles.error}>{error}</div>}
 
           {/* Timeline */}
           <div className={styles.timeline}>
-            {logs.length === 0 && !loading && (
+            {visibleLogs.length === 0 && !loading && (
               <div className={styles.empty}>No activity found for this filter.</div>
             )}
 
-            {logs.map((log, i) => (
+            {visibleLogs.map((log, i) => (
               <div key={log.id} className={styles.entry}>
                 <div className={styles.iconCol}>
                   <span className={styles.icon}>{ACTION_ICONS[log.activityType] ?? '📌'}</span>
-                  {i < logs.length - 1 && <div className={styles.line} />}
+                  {i < visibleLogs.length - 1 && <div className={styles.line} />}
                 </div>
                 <div className={styles.body}>
                   <div className={styles.entryHeader}>

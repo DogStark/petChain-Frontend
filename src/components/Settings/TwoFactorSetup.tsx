@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { twoFactorAPI } from '../../lib/api/twoFactorAPI';
 import { useAuth } from '../../contexts/AuthContext';
+import { secureDownload } from '../../lib/downloads/secureDownload';
 
 interface TwoFactorSetupProps {
   onComplete: () => void;
@@ -50,6 +51,19 @@ export default function TwoFactorSetup({ onComplete, onCancel }: TwoFactorSetupP
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleDownloadCodes = () => {
+    const content = [
+      'Two-Factor Authentication Backup Codes',
+      '======================================',
+      '',
+      'Store these codes in a safe place. Each code can be used once.',
+      '',
+      ...backupCodes,
+      '',
+    ].join('\n');
+    secureDownload('2fa-backup-codes.txt', content);
   };
 
   if (step === 'setup') {
@@ -113,6 +127,17 @@ export default function TwoFactorSetup({ onComplete, onCancel }: TwoFactorSetupP
             </div>
           ))}
         </div>
+        <button
+          type="button"
+          onClick={handleDownloadCodes}
+          disabled={backupCodes.length === 0}
+          className="mt-3 w-full bg-yellow-600 text-white text-sm py-2 px-4 rounded hover:bg-yellow-700 disabled:opacity-50"
+        >
+          Download Backup Codes
+        </button>
+        <p className="text-xs text-red-600 mt-2">
+          Warning: Store these backup codes in a safe place. Anyone with access to them can bypass 2FA on your account.
+        </p>
       </div>
 
       <div className="mb-4">
