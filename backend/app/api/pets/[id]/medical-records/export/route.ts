@@ -124,6 +124,22 @@ function buildCsv(data: {
 
   sections.push(
     toCsvSection(
+      'Medication Administration History',
+      ['Medication', 'Date', 'Status', 'Dosage', 'Notes'],
+      data.medications.flatMap((m) =>
+        (m.administrations ?? []).map((a: any) => [
+          m.name ?? m.medicationName,
+          formatDate(a.administeredAt ?? a.date),
+          a.status,
+          a.dosage ?? m.dosage,
+          a.notes,
+        ]),
+      ),
+    ),
+  );
+
+  sections.push(
+    toCsvSection(
       'Emergency Contacts',
       ['Name', 'Relationship', 'Phone', 'Email'],
       data.emergencyContacts.map((c) => [
@@ -238,6 +254,20 @@ function buildPdfHtml(data: {
     ]),
   )}
 
+  <h2>Medication Administration History</h2>
+  ${table(
+    ['Medication', 'Date', 'Status', 'Dosage', 'Notes'],
+    data.medications.flatMap((m) =>
+      (m.administrations ?? []).map((a: any) => [
+        m.name ?? m.medicationName,
+        formatDate(a.administeredAt ?? a.date),
+        a.status,
+        a.dosage ?? m.dosage,
+        a.notes,
+      ]),
+    ),
+  )}
+
   <h2>Emergency Contacts</h2>
   ${table(
     ['Name', 'Relationship', 'Phone', 'Email'],
@@ -272,7 +302,7 @@ export async function GET(
         vaccinations: true,
         surgeries: true,
         allergies: true,
-        medications: true,
+        medications: { include: { administrations: true } },
         emergencyContacts: true,
       },
     });
@@ -284,7 +314,7 @@ export async function GET(
     const userId = session.user.id;
     const role = (session.user as { role?: string }).role;
     const isOwner = pet.ownerId === userId;
-    const isVet = role === 'VET' || role === 'VETERINARIAN';
+    const isVet = role === 'VET' || role === 'ADMIN';
 
     if (!isOwner && !isVet) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -299,7 +329,7 @@ export async function GET(
       emergencyContacts: pet.emergencyContacts ?? [],
     };
 
-    const safeName = String(pet.name ?? 'pet').replace(/[^a-z0-9-_]+/gi, '-');
+    const safeName = String(pet.name ?? 'pet').replace(/[^a-zA-Z0-9_-]/g, '_');
 
     if (format === 'csv') {
       const csv = buildCsv(data);
@@ -317,7 +347,7 @@ export async function GET(
       status: 200,
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
-        'Content-Disposition': `inline; filename="medical-records-${safeName}.html"`,
+        'Content-Disposition': `inline; filename="medical-records-${safeName}.pdf"`,
       },
     });
   } catch (error) {

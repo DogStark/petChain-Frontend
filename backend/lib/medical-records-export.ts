@@ -43,6 +43,16 @@ export interface MedicationRecord {
   prescribedBy?: string;
 }
 
+export type MedicationDoseStatus = 'given' | 'skipped' | 'due' | 'overdue';
+
+export interface MedicationAdministrationRecord {
+  medicationName: string;
+  date: string;
+  status: MedicationDoseStatus;
+  dosage?: string;
+  notes?: string;
+}
+
 export interface EmergencyContact {
   name: string;
   relationship?: string;
@@ -56,6 +66,7 @@ export interface MedicalRecordsExportData {
   surgeries: SurgeryRecord[];
   allergies: AllergyRecord[];
   medications: MedicationRecord[];
+  medicationAdministrations?: MedicationAdministrationRecord[];
   emergencyContacts: EmergencyContact[];
 }
 
@@ -85,6 +96,11 @@ const CSV_SECTIONS: Array<{
     key: 'medications',
     title: 'Medications',
     columns: ['name', 'dosage', 'frequency', 'startDate', 'endDate', 'prescribedBy'],
+  },
+  {
+    key: 'medicationAdministrations',
+    title: 'Medication Administration History',
+    columns: ['medicationName', 'date', 'status', 'dosage', 'notes'],
   },
   {
     key: 'emergencyContacts',
@@ -154,7 +170,7 @@ export function buildMedicalRecordsCsv(data: MedicalRecordsExportData): string {
 /**
  * Builds a printable HTML document suitable for PDF generation/printing.
  * Includes pet details, vaccination history, surgery records, allergies,
- * current medications, and emergency contacts.
+ * current medications, medication administration history, and emergency contacts.
  */
 export function buildMedicalRecordsHtml(data: MedicalRecordsExportData): string {
   const renderTable = (title: string, columns: string[], rows: Array<Record<string, unknown>>) => {
