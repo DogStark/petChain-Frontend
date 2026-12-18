@@ -67,6 +67,84 @@
           }
         }
       }
+    },
+    "/pets/{petId}/sharing/{userId}/role": {
+      "put": {
+        "summary": "Assign a role to a shared household member for a pet",
+        "description": "Updates the granular permissions granted to a shared household member for a specific pet. Supported roles are Viewer, Editor, and Admin. The change takes effect immediately and an audit log entry is recorded for each change.",
+        "operationId": "updatePetSharingRole",
+        "tags": ["pets", "sharing"],
+        "parameters": [
+          {
+            "name": "petId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Identifier of the pet"
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Identifier of the shared household member"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PetSharingRoleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Role updated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PetSharingRoleResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid role or request payload",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the pet owner can manage sharing roles",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "Pet or shared user not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -99,6 +177,52 @@
           "warning": {
             "type": "string",
             "description": "Security warning reminding the user to store the exported keystore file securely"
+          }
+        }
+      },
+      "PetSharingRoleRequest": {
+        "type": "object",
+        "required": ["role"],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": ["Viewer", "Editor", "Admin"],
+            "description": "Role assigned to the shared household member for this pet"
+          },
+          "permissions": {
+            "type": "object",
+            "description": "Optional granular permission overrides for the role",
+            "properties": {
+              "viewOnly": { "type": "boolean" },
+              "editMedical": { "type": "boolean" },
+              "editAppointments": { "type": "boolean" },
+              "manageWallet": { "type": "boolean" }
+            }
+          }
+        }
+      },
+      "PetSharingRoleResponse": {
+        "type": "object",
+        "required": ["petId", "userId", "role", "auditLogId"],
+        "properties": {
+          "petId": { "type": "string" },
+          "userId": { "type": "string" },
+          "role": {
+            "type": "string",
+            "enum": ["Viewer", "Editor", "Admin"]
+          },
+          "permissions": {
+            "type": "object",
+            "properties": {
+              "viewOnly": { "type": "boolean" },
+              "editMedical": { "type": "boolean" },
+              "editAppointments": { "type": "boolean" },
+              "manageWallet": { "type": "boolean" }
+            }
+          },
+          "auditLogId": {
+            "type": "string",
+            "description": "Identifier of the audit log entry created for this role change"
           }
         }
       },
