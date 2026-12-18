@@ -48,6 +48,15 @@ export interface PetInsuranceDetails {
   coverageSummary?: string;
 }
 
+export type MicrochipFormat = 'iso-15' | 'iso-9';
+
+export interface PetMicrochip {
+  number: string;
+  format?: MicrochipFormat;
+  implantedDate?: string;
+  registryUrl?: string;
+}
+
 export interface Pet {
   id: string;
   name: string;
@@ -59,4 +68,6 @@ export interface Pet {
   status: 'active' | 'missing' | 'deceased';
   emergencyInfo?: PetEmergencyInfo;
   insuranceDetails?: PetInsuranceDetails;
+  microchipNumber?: string;
+  microchip?: PetMicrochip;
 }

@@ -1,0 +1,51 @@
+// NOTE: This file was provided empty in the task context. The change below adds the
+// API key lifecycle fields required by issue #1517 (expiry, rotation, revocation).
+// If the repository already contains a schema.prisma, merge these fields into the
+// existing ApiKey model rather than replacing the file.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model ApiKey {
+  id              String    @id @default(cuid())
+  name            String
+  keyHash         String    @unique
+  ownerId         String
+  owner           User      @relation(fields: [ownerId], references: [id])
+
+  // Lifecycle management (#1517)
+  expiresAt       DateTime?
+  revokedAt       DateTime?
+  revokedReason   String?
+  rotatedFromId   String?   @unique
+  rotatedFrom     ApiKey?   @relation("ApiKeyRotation", fields: [rotatedFromId], references: [id])
+  rotatedTo       ApiKey?   @relation("ApiKeyRotation")
+  gracePeriodEnds DateTime?
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([ownerId])
+  @@index([expiresAt])
+  @@index([revokedAt])
+  @@index([gracePeriodEnds])
+}
+
+model ApiKeyAuditLog {
+  id        String   @id @default(cuid())
+  apiKeyId  String
+  apiKey    ApiKey   @relation(fields: [apiKeyId], references: [id])
+  action    String   // CREATED | ROTATED | REVOKED | EXPIRED | EXPIRY_NOTIFIED
+  actorId   String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([apiKeyId])
+  @@index([action])
+}

@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Pin } from 'lucide-react';
+import { Eye, EyeOff, Pin, RefreshCw } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAssetPreferences } from '../../hooks/useAssetPreferences';
@@ -11,6 +11,8 @@ interface Props {
   balances: WalletBalance[];
   walletId: string;
   network: WalletNetwork;
+  onRefresh?: () => void | Promise<void>;
+  isRefreshing?: boolean;
 }
 
 type PendingFocus = { kind: 'pin'; key: string } | { kind: 'visibility' } | null;
@@ -19,7 +21,26 @@ function pluralAssets(count: number): string {
   return `${count} ${count === 1 ? 'asset' : 'assets'}`;
 }
 
-export default function WalletAssetList({ balances, walletId, network }: Props) {
+function formatFiat(value: number | undefined): string | null {
+  if (value === undefined || value === null || Number.isNaN(value)) return null;
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: 'currency',
+      currency: 'USD',
+      maximumFractionDigits: 2,
+    }).format(value);
+  } catch {
+    return `$${value.toFixed(2)}`;
+  }
+}
+
+export default function WalletAssetList({
+  balances,
+  walletId,
+  network,
+  onRefresh,
+  isRefreshing = false,
+}: Props) {
   const { preferences, canPersist, togglePin, toggleHidden } = useAssetPreferences(
     walletId,
     network,
@@ -27,6 +48,7 @@ export default function WalletAssetList({ balances, walletId, network }: Props) 
   // Hidden assets stay out of the DOM until the user asks to see them.
   const [showHidden, setShowHidden] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const disclosureRef = useRef<HTMLButtonElement>(null);
   const pinButtonRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -75,9 +97,23 @@ export default function WalletAssetList({ balances, walletId, network }: Props) 
     );
   }
 
+  async function handleRefresh() {
+    if (!onRefresh || refreshing || isRefreshing) return;
+    setRefreshing(true);
+    try {
+      await onRefresh();
+      setStatusMessage('Balances refreshed.');
+    } catch {
+      setStatusMessage('Unable to refresh balances. Please try again.');
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   function renderCard(asset: OrganizedAsset) {
     const { balance, key, label } = asset;
     const isNative = key === NATIVE_ASSET_KEY;
+    const fiat = formatFiat(balance.fiatValue);
 
     return (
       <li
@@ -128,6 +164,7 @@ export default function WalletAssetList({ balances, walletId, network }: Props) 
           )}
         </div>
         <p className="text-3xl font-bold text-gray-900">{formatBalance(balance.balance)}</p>
+        {fiat && <p className="text-sm text-gray-500 mt-1">≈ {fiat}</p>}
         {isNative && <p className="text-sm text-gray-400 mt-1">Stellar Lumens</p>}
         {!isNative && balance.limit && (
           <p className="text-sm text-gray-400 mt-1">Limit: {balance.limit}</p>
@@ -138,6 +175,7 @@ export default function WalletAssetList({ balances, walletId, network }: Props) 
   }
 
   const hiddenListId = `wallet-hidden-assets-${walletId}`;
+  const busy = refreshing || isRefreshing;
 
   return (
     <section aria-labelledby="wallet-assets-heading" className="space-y-3">
@@ -150,11 +188,30 @@ export default function WalletAssetList({ balances, walletId, network }: Props) 
         >
           Assets
         </h3>
-        {total > 0 && (
-          <p className="text-sm text-gray-500">
-            Showing {visible.length} of {pluralAssets(total)}
-          </p>
-        )}
+        <div className="flex items-center gap-3">
+          {total > 0 && (
+            <p className="text-sm text-gray-500">
+              Showing {visible.length} of {pluralAssets(total)}
+            </p>
+          )}
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={busy}
+              aria-label="Refresh balances"
+              title="Refresh balances"
+              className="inline-flex items-center gap-1.5 text-sm text-blue-600 hover:underline disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+            >
+              <RefreshCw
+                size={14}
+                aria-hidden="true"
+                className={busy ? 'animate-spin' : ''}
+              />
+              {busy ? 'Refreshing…' : 'Refresh'}
+            </button>
+          )}
+        </div>
       </div>
 
       {total === 0 ? (
