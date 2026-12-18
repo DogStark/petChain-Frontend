@@ -13,6 +13,7 @@ This runbook provides step-by-step procedures for recovering the PetChain applic
 5. [Validation Steps](#validation-steps)
 6. [Troubleshooting](#troubleshooting)
 7. [Post-Recovery Tasks](#post-recovery-tasks)
+8. [Automated Failover Testing](#automated-failover-testing)
 
 ## Emergency Contacts
 
@@ -315,6 +316,44 @@ ping -c 1 google.com
 nslookup aws.amazon.com
 ```
 
+## Automated Failover Testing
+
+Recovery procedures must be exercised regularly so a broken failover is discovered before it is needed. The failover test script simulates a primary database failure, executes the failover procedure, verifies the standby is promoted to primary, and checks data integrity via a record count checksum.
+
+### Running the Failover Test
+
+```bash
+# Dry run (default-safe): prints the steps without touching any database
+./scripts/test-dr-failover.sh --dry-run
+
+# Execute against the staging environment
+STAGING_PRIMARY_HOST=staging-db-primary \
+STAGING_STANDBY_HOST=staging-db-standby \
+STAGING_DB_NAME=petchain_db \
+STAGING_DB_USER=postgres \
+./scripts/test-dr-failover.sh
+```
+
+### What the Script Does
+
+1. **Pre-flight checks** – confirms connectivity to both primary and standby and records the baseline record count checksum from the primary.
+2. **Simulate primary failure** – stops the primary (or blocks it in dry-run) to mimic an outage.
+3. **Execute failover** – promotes the standby to primary using the documented failover procedure.
+4. **Verify promotion** – confirms the standby now accepts writes and reports as primary.
+5. **Verify data integrity** – recomputes the record count checksum on the new primary and compares it to the baseline.
+6. **Report results** – logs each step with pass/fail status, checksum values, and timestamps to `logs/dr-failover-test-<timestamp>.log` and prints a summary.
+
+### Interpreting Results
+
+- **PASS** – standby promoted successfully and checksum matched the baseline.
+- **FAIL** – any step failed; the log contains the failing step, expected vs. actual checksum, and timestamp for follow-up.
+
+### Safety Notes
+
+- Always run with `--dry-run` first to review the planned actions.
+- Only run against the staging environment; never point the script at production hosts.
+- Restore the original topology after a test run before the next scheduled test.
+
 ## Troubleshooting
 
 ### Common Issues
@@ -348,153 +387,4 @@ sudo systemctl restart postgresql
 # Check container logs
 docker-compose logs backend
 
-# Verify configuration
-docker-compose config
-
-# Recreate containers
-docker-compose down
-docker-compose up -d --force-recreate
-```
-
-#### File Permission Issues
-**Possible Causes:**
-- Incorrect ownership
-- Missing directories
-- SELinux restrictions
-
-**Solutions:**
-```bash
-# Fix ownership
-sudo chown -R app:app ./uploads
-
-# Create missing directories
-mkdir -p ./uploads/{avatars,documents,medical}
-
-# Check SELinux
-sestatus
-```
-
-### Performance Issues
-
-#### Slow Database Performance
-```bash
-# Check active connections
-psql -h localhost -U postgres petchain_db -c "SELECT count(*) FROM pg_stat_activity;"
-
-# Analyze slow queries
-psql -h localhost -U postgres petchain_db -c "SELECT query, mean_time, calls FROM pg_stat_statements ORDER BY mean_time DESC LIMIT 10;"
-
-# Rebuild indexes
-psql -h localhost -U postgres petchain_db -c "REINDEX DATABASE petchain_db;"
-```
-
-#### High Memory Usage
-```bash
-# Check memory usage
-free -h
-docker stats
-
-# Restart services if needed
-docker-compose restart
-```
-
-## Post-Recovery Tasks
-
-### Immediate Tasks (0-2 hours)
-1. **Verify all services are running**
-2. **Run health checks**
-3. **Monitor system performance**
-4. **Notify stakeholders**
-
-### Short-term Tasks (2-24 hours)
-1. **Run full application tests**
-2. **Verify data integrity**
-3. **Check backup systems**
-4. **Update monitoring alerts**
-
-### Long-term Tasks (1-7 days)
-1. **Conduct post-mortem analysis**
-2. **Update recovery procedures**
-3. **Implement preventive measures**
-4. **Schedule additional testing**
-
-### Communication Templates
-
-#### Initial Incident Notification
-```
-Subject: URGENT - PetChain Service Disruption
-
-Dear Team,
-
-We are currently experiencing a service disruption affecting PetChain.
-
-Status: INVESTIGATING
-Impact: Users unable to access the application
-Next Update: 30 minutes
-
-We are working to resolve the issue and will provide updates as available.
-
-Thank you for your patience.
-```
-
-#### Recovery Completion Notification
-```
-Subject: RESOLVED - PetChain Service Recovery
-
-Dear Team,
-
-The PetChain service disruption has been resolved.
-
-Status: RESOLVED
-Recovery Time: X hours Y minutes
-Impact: Service fully restored
-
-All systems are now operational. We will conduct a post-incident review to prevent future occurrences.
-
-Thank you for your patience and support.
-```
-
-## Testing and Maintenance
-
-### Monthly Recovery Drills
-- Test automated recovery scripts
-- Validate backup integrity
-- Update contact information
-- Review and update procedures
-
-### Quarterly Full-Scale Tests
-- Complete system recovery in test environment
-- Performance validation
-- Security assessment
-- Documentation updates
-
-### Annual Review
-- Complete runbook revision
-- Architecture assessment
-- Disaster recovery plan update
-- Training and awareness programs
-
-## Additional Resources
-
-### Monitoring Tools
-- Application monitoring: Custom dashboard
-- Database monitoring: pgAdmin + custom scripts
-- Infrastructure monitoring: System logs
-- Network monitoring: ping tests + connectivity checks
-
-### Documentation
-- API documentation: `/docs/api`
-- Database schema: `/docs/database`
-- Deployment guide: `/docs/deployment`
-- Security procedures: `/docs/security`
-
-### Support Channels
-- Internal chat: #disaster-recovery
-- Email: emergency@petchain.com
-- Phone: +1-555-EMERGENCY
-
----
-
-**Last Updated:** July 23, 2026  
-**Version:** 1.0.1  
-**Next Review:** January 23, 2027
+# Ver
