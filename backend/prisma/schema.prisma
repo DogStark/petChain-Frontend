@@ -35,6 +35,9 @@ model NotificationPreference {
   emailEnabled          Boolean  @default(true)
   smsRemindersEnabled   Boolean  @default(false)
   smsReminderLeadTime   SmsReminderLeadTime @default(ONE_DAY)
+  frequency             NotificationFrequency @default(REALTIME)
+  digestTimeOfDay       String   @default("08:00")
+  lastDigestSentAt      DateTime?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 }
@@ -43,6 +46,12 @@ enum SmsReminderLeadTime {
   ONE_DAY
   TWO_HOURS
   THIRTY_MINUTES
+}
+
+enum NotificationFrequency {
+  REALTIME
+  DAILY_DIGEST
+  WEEKLY_DIGEST
 }
 
 model Appointment {
