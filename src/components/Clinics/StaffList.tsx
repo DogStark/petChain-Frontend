@@ -7,10 +7,16 @@ interface StaffListProps {
 }
 
 export default function StaffList({ staff }: StaffListProps) {
+  if (!staff || staff.length === 0) {
+    return (
+      <p className="text-sm text-gray-500">No staff members listed for this clinic.</p>
+    );
+  }
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+    <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
       {staff.map((member) => (
-        <div
+        <li
           key={member.id}
           className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-shadow flex items-center gap-4"
         >
@@ -24,19 +30,21 @@ export default function StaffList({ staff }: StaffListProps) {
           <div>
             <h4 className="font-bold text-gray-900">{member.name}</h4>
             <p className="text-sm text-blue-600 font-semibold">{member.role}</p>
-            <div className="flex flex-wrap gap-1 mt-2">
-              {member.specialty.map((s) => (
-                <span
-                  key={s}
-                  className="text-[10px] bg-gray-50 text-gray-500 px-1.5 py-0.5 rounded border border-gray-100 uppercase"
-                >
-                  {s}
-                </span>
-              ))}
-            </div>
+            {member.specialty && member.specialty.length > 0 && (
+              <ul className="flex flex-wrap gap-1 mt-2" aria-label="Specializations">
+                {member.specialty.map((s) => (
+                  <li
+                    key={s}
+                    className="text-[10px] bg-gray-50 text-gray-500 px-1.5 py-0.5 rounded border border-gray-100 uppercase"
+                  >
+                    {s}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
-        </div>
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }
