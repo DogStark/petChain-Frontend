@@ -275,3 +275,6 @@ PetChain is licensed under the MIT License.
 
 <!-- handsoff-issue-1548 -->
 - #1548: Add multi-language support for email notification templates
+
+<!-- handsoff-issue-1550 -->
+- #1550: Add pet insurance information section to pet profile
