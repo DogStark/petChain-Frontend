@@ -100,6 +100,24 @@ export interface CreateAppointmentDto {
   notes?: string;
 }
 
+export interface MultiPetAvailabilityRequest {
+  petIds: string[];
+  vetClinicId: string;
+  scheduledDate: string;
+  duration: 30;
+}
+
+export interface MultiPetAvailabilityResult {
+  available: boolean;
+  unavailablePetIds: string[];
+  availableSlots: string[];
+}
+
+export interface MultiPetBookingResult {
+  appointments: Appointment[];
+  petIds: string[];
+}
+
 export type AppointmentRecurrence = 'weekly' | 'monthly';
 
 export function getRecurringAppointmentDates(
@@ -143,6 +161,16 @@ export function getRecurringAppointmentDates(
 
 export interface CreateAppointmentPayload {
   petId: string;
+  vetClinicId: string;
+  scheduledDate: string;
+  duration: 30;
+  type: 'VACCINATION' | 'CHECKUP' | 'EMERGENCY' | 'GROOMING' | 'OTHER';
+  reason?: string;
+  notes?: string;
+}
+
+export interface CreateMultiPetAppointmentPayload {
+  petIds: string[];
   vetClinicId: string;
   scheduledDate: string;
   duration: 30;
@@ -262,34 +290,77 @@ class AppointmentsAPI {
     }
   }
 
+  async checkMultiPetAvailability(
+    request: MultiPetAvailabilityRequest,
+  ): Promise<MultiPetAvailabilityResult> {
+    try {
+      const response = await this.api.post<MultiPetAvailabilityResult>(
+        '/availability/multi-pet',
+        request,
+      );
+      const data = response.data;
+      return {
+        available: Boolean(data?.available),
+        unavailablePetIds: Array.isArray(data?.unavailablePetIds)
+          ? data.unavailablePetIds.filter((id): id is string => typeof id === 'string')
+          : [],
+        availableSlots: Array.isArray(data?.availableSlots)
+          ? data.availableSlots.filter((slot): slot is string =>
+              typeof slot === 'string' && /^\d{2}:\d{2}$/.test(slot),
+            )
+          : [],
+      };
+    } catch (error: unknown) {
+      throw normalizeBookingError(error);
+    }
+  }
+
+  async createMultiPetAppointments(
+    dto: CreateAppointmentDto,
+    petIds: string[],
+  ): Promise<MultiPetBookingResult> {
+    const uniquePetIds = Array.from(new Set(petIds.filter(Boolean)));
+    if (uniquePetIds.length === 0) {
+      throw new AppointmentBookingError(400, 'NO_PETS_SELECTED');
+    }
+
+    const payload: CreateMultiPetAppointmentPayload = {
+      petIds: uniquePetIds,
+      vetClinicId: dto.vetId,
+      type: CREATE_TYPE_MAP[dto.appointmentType],
+      scheduledDate: `${dto.date}T${dto.time}:00.000`,
+      duration: 30,
+      reason: dto.notes,
+      notes: dto.notes,
+    };
+
+    try {
+      const response = await this.api.post<BackendAppointment[]>('/multi-pet', payload);
+      const items = Array.isArray(response.data) ? response.data : [];
+      return {
+        appointments: items.map((item) => mapAppointment(item).appointment),
+        petIds: uniquePetIds,
+      };
+    } catch (error: unknown) {
+      throw normalizeBookingError(error);
+    }
+  }
+
   async createRecurringAppointments(
     dto: CreateAppointmentDto,
     recurrence: AppointmentRecurrence,
     occurrences: number,
   ): Promise<Appointment[]> {
     const dates = getRecurringAppointmentDates(dto.date, recurrence, occurrences);
-    return Promise.all(
-      dates.map((date) => this.createAppointment({ ...dto, date })),
-    );
-  }
+    const created: Appointment[] = [];
 
-  async getWaitlist(): Promise<Array<{ id: string; petName: string; type: string; joinedAt: string }>> {
-    const response = await this.api.get('/waitlist');
-    return response.data;
-  }
+    for (const date of dates) {
+      created.push(await this.createAppointment({ ...dto, date }));
+    }
 
-  async addToWaitlist(petId: string, type: string): Promise<void> {
-    await this.api.post('/waitlist', { petId, type });
-  }
-
-  async removeFromWaitlist(entryId: string): Promise<void> {
-    await this.api.delete(`/waitlist/${entryId}`);
-  }
-
-  async scheduleFromWaitlist(entryId: string): Promise<void> {
-    await this.api.patch(`/waitlist/${entryId}/schedule`);
+    return created;
   }
 }
 
 export const appointmentsAPI = new AppointmentsAPI();
-export { isAxiosError };
+export default appointmentsAPI;

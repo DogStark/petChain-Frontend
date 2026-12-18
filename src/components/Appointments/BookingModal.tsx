@@ -84,7 +84,7 @@ export default function BookingModal({
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const lastFocusedElementRef = useRef<HTMLElement | null>(null);
   const [formData, setFormData] = useState({
-    petId: '',
+    petIds: [] as string[],
     vetId: initialClinicId ?? '',
     appointmentType: (initialAppointmentType ?? 'Checkup') as AppointmentType,
     date: '',
@@ -95,11 +95,13 @@ export default function BookingModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<unknown | null>(null);
   const [conflictSlots, setConflictSlots] = useState<string[]>([]);
-  const [petConflict, setPetConflict] = useState<UpcomingAppointmentView | null>(null);
+  const [petConflicts, setPetConflicts] = useState<UpcomingAppointmentView[]>([]);
   const [overrideConflict, setOverrideConflict] = useState(false);
   const [upcomingAppointments, setUpcomingAppointments] = useState<UpcomingAppointmentView[]>([]);
   const [recurrence, setRecurrence] = useState<'none' | AppointmentRecurrence>('none');
   const [occurrences, setOccurrences] = useState(4);
+  const [availabilityByPet, setAvailabilityByPet] = useState<Record<string, boolean>>({});
+  const [isCheckingAvailability, setIsCheckingAvailability] = useState(false);
 
   const recurringDates = React.useMemo(() => {
     if (recurrence === 'none' || !formData.date) return [];
@@ -120,9 +122,18 @@ export default function BookingModal({
     return options.sort((a, b) => a.value.localeCompare(b.value));
   }, [conflictSlots, formData.time]);
 
+  const togglePet = useCallback((petId: string) => {
+    setFormData((prev) => {
+      const selected = prev.petIds.includes(petId)
+        ? prev.petIds.filter((id) => id !== petId)
+        : [...prev.petIds, petId];
+      return { ...prev, petIds: selected };
+    });
+  }, []);
+
   const validate = useCallback(() => {
     const next: Record<string, string> = {};
-    if (!formData.petId) next.petId = 'Please select a pet';
+    if (formData.petIds.length === 0) next.petIds = 'Please select at least one pet';
     // Only require vet selection when no clinic is pre-selected from a clinic profile
     if (!initialClinicId && !formData.vetId) next.vetId = 'Please select a vet';
     if (!formData.date) {
@@ -140,7 +151,7 @@ export default function BookingModal({
     Object.assign(next, orderingErrors);
     setErrors(next);
     return Object.keys(next).length === 0;
-  }, [formData.petId, formData.vetId, formData.date, formData.notes, initialClinicId]);
+  }, [formData.petIds, formData.vetId, formData.date, formData.notes, initialClinicId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -149,7 +160,7 @@ export default function BookingModal({
       trigger('error');
       return;
     }
-    if (petConflict && !overrideConflict) {
+    if (petConflicts.length > 0 && !overrideConflict) {
       trigger('error');
       return;
     }
@@ -157,7 +168,7 @@ export default function BookingModal({
     setSubmitError(null);
     try {
       const booking = {
-        petId: formData.petId,
+        petIds: formData.petIds,
         vetId: formData.vetId,
         appointmentType: formData.appointmentType,
         time: formData.time,
@@ -173,9 +184,12 @@ export default function BookingModal({
         );
       }
       trigger('success');
+      const petCount = formData.petIds.length;
       announce(
         recurrence === 'none'
-          ? 'Appointment booked successfully.'
+          ? petCount > 1
+            ? `Appointment booked successfully for ${petCount} pets.`
+            : 'Appointment booked successfully.'
           : `${occurrences} appointments booked successfully.`,
         'success',
       );
@@ -215,17 +229,17 @@ export default function BookingModal({
     appointmentsAPI.getUpcomingAppointments().then(setUpcomingAppointments).catch(() => {});
   }, []);
 
-  // Detect pet-level appointment conflict whenever pet, date, or time changes
+  // Detect pet-level appointment conflicts for all selected pets whenever pets, date, or time change
   useEffect(() => {
-    const { petId, date, time } = formData;
-    if (!petId || !date || !time) {
-      setPetConflict(null);
+    const { petIds, date, time } = formData;
+    if (petIds.length === 0 || !date || !time) {
+      setPetConflicts([]);
       return;
     }
     const selectedStart = new Date(`${date}T${time}:00`);
     const selectedEnd = new Date(selectedStart.getTime() + 30 * 60 * 1000);
-    const conflict = upcomingAppointments.find((entry) => {
-      if (entry.appointment.petId !== petId) return false;
+    const conflicts = upcomingAppointments.filter((entry) => {
+      if (!petIds.includes(entry.appointment.petId)) return false;
       const apptStart = new Date(entry.appointment.scheduledAt);
       const apptEnd = new Date(apptStart.getTime() + (entry.appointment.duration ?? 30) * 60 * 1000);
       return selectedStart < apptEnd && selectedEnd > apptStart;
@@ -262,6 +276,7 @@ export default function BookingModal({
             onClick={onClose}
             className="rounded p-1 text-gray-500 hover:bg-gray-100"
             aria-label="Close booking modal"
+            className="rounded p-1 text-gray-500 hover:bg-gray-100"
           >
             <X className="h-5 w-5" />
           </button>
@@ -382,7 +397,10 @@ export default function BookingModal({
             <TouchButton type="button" variant="secondary" onClick={onClose}>
               Cancel
             </TouchButton>
-            <TouchButton type="submit" disabled={isSubmitting}>
+            <TouchButton
+              type="submit"
+              disabled={isSubmitting || isCheckingAvailability || unavailablePets.length > 0}
+            >
               {isSubmitting ? 'Booking…' : 'Book Appointment'}
             </TouchButton>
           </div>

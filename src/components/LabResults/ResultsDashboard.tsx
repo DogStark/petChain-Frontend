@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, FlaskConical, CalendarDays, TrendingUp, ArrowRight, Share2, UploadCloud } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FlaskConical, CalendarDays, TrendingUp, ArrowRight, Share2, UploadCloud, X } from 'lucide-react';
 import Link from 'next/link';
 import React, { useEffect, useState } from 'react';
 
@@ -44,12 +44,22 @@ function StatCard({
 }
 
 // ── Alert banner for abnormal results ────────────────────────────────────────
-function AbnormalAlert({ items }: { items: LabResultItem[] }) {
+function AbnormalAlert({
+  items,
+  onDismiss,
+}: {
+  items: LabResultItem[];
+  onDismiss: () => void;
+}) {
   if (items.length === 0) return null;
   return (
-    <div className="flex items-start gap-3 bg-red-50 border border-red-200 rounded-2xl p-4">
-      <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
-      <div>
+    <div
+      role="alert"
+      aria-live="assertive"
+      className="flex items-start gap-3 bg-red-50 border border-red-200 rounded-2xl p-4"
+    >
+      <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" aria-hidden="true" />
+      <div className="flex-1">
         <p className="font-semibold text-red-700 text-sm">
           {items.length} abnormal result{items.length > 1 ? 's' : ''} detected
         </p>
@@ -57,6 +67,14 @@ function AbnormalAlert({ items }: { items: LabResultItem[] }) {
           {items.map((r) => r.testName).join(', ')}
         </p>
       </div>
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Dismiss abnormal results alert"
+        className="shrink-0 p-1 rounded-full text-red-500 hover:bg-red-100 transition-colors"
+      >
+        <X className="w-4 h-4" aria-hidden="true" />
+      </button>
     </div>
   );
 }
@@ -89,6 +107,7 @@ export default function ResultsDashboard({
   const [selectedTestTrend, setSelectedTestTrend] = useState<string | null>('Red Blood Cell Count');
   const [isUploadOpen, setUploadOpen] = useState(false);
   const [isShareOpen, setShareOpen] = useState(false);
+  const [isAlertDismissed, setAlertDismissed] = useState(false);
 
   useEffect(() => {
     if (selectedTest) setSelectedTestTrend(selectedTest);
@@ -177,7 +196,12 @@ export default function ResultsDashboard({
       </div>
 
       {/* ── Abnormal alert banner ── */}
-      <AbnormalAlert items={abnormalRecent} />
+      {!isAlertDismissed && (
+        <AbnormalAlert
+          items={abnormalRecent}
+          onDismiss={() => setAlertDismissed(true)}
+        />
+      )}
 
       {/* ── Action bar ── */}
       <div className="flex flex-wrap items-center justify-between gap-4 bg-white/60 p-4 rounded-2xl shadow-sm border border-white/40">
@@ -222,33 +246,6 @@ export default function ResultsDashboard({
               selectedTest={selectedTestTrend}
             />
           </div>
-        </div>
+        </div
 
-        {/* Right: Trend chart */}
-        <div className="space-y-4">
-          <div className="bg-white rounded-3xl p-6 shadow-xl border border-pink-50 sticky top-4">
-            <div className="flex items-center gap-2 mb-2">
-              <TrendingUp className="w-5 h-5 text-pink-500" />
-              <h2 className="text-xl font-bold text-blue-800">Trend Analysis</h2>
-            </div>
-            {selectedTestTrend ? (
-              <>
-                <p className="text-sm text-gray-500 mb-4">
-                  History for <strong>{selectedTestTrend}</strong>
-                </p>
-                <TrendsChart data={trendData} testName={selectedTestTrend} />
-              </>
-            ) : (
-              <div className="text-center py-10 text-gray-400 text-sm">
-                Select a test from the list to view its trend.
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {isUploadOpen && <UploadModal onClose={() => setUploadOpen(false)} />}
-      {isShareOpen && <ShareModal onClose={() => setShareOpen(false)} />}
-    </div>
-  );
-}
+/* … truncated 1094 chars — edit only what you need near the top … */
