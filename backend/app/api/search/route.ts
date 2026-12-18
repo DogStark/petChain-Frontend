@@ -13,6 +13,24 @@ const INDEX_FIELDS: Record<string, string[]> = {
   clinics: ['clinicName^3', 'description^2', 'address', 'city', 'state', 'services'],
 };
 
+const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+type DayKey = (typeof DAY_KEYS)[number];
+
+interface DayHours {
+  open?: string;
+  close?: string;
+  closed?: boolean;
+}
+
+interface OperatingHours {
+  [day: string]: DayHours | undefined;
+}
+
+interface HolidayClosure {
+  date: string;
+  reason?: string;
+}
+
 function sanitize(input: string): string {
   return input.replace(/[<>"'`;\\]/g, '').trim().slice(0, 500);
 }
@@ -20,6 +38,59 @@ function sanitize(input: string): string {
 function parseSort(sort: string | null): Record<string, any>[] {
   if (sort === 'recent') return [{ createdAt: { order: 'desc' } }];
   return [{ _score: { order: 'desc' } }];
+}
+
+function toMinutes(time: string): number | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
+  if (!match) return null;
+  const hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10);
+  if (hours > 23 || minutes > 59) return null;
+  return hours * 60 + minutes;
+}
+
+function isHoliday(date: Date, holidays?: HolidayClosure[]): boolean {
+  if (!holidays || holidays.length === 0) return false;
+  const iso = date.toISOString().slice(0, 10);
+  return holidays.some((h) => h.date === iso);
+}
+
+function getClinicStatus(
+  operatingHours?: OperatingHours,
+  holidays?: HolidayClosure[],
+  now: Date = new Date(),
+): { isOpen: boolean; nextOpen?: string } {
+  if (!operatingHours) return { isOpen: false };
+
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  for (let offset = 0; offset < 7; offset++) {
+    const candidate = new Date(now);
+    candidate.setDate(now.getDate() + offset);
+    const dayKey = DAY_KEYS[candidate.getDay()] as DayKey;
+    const day = operatingHours[dayKey];
+
+    if (!day || day.closed || !day.open || !day.close) continue;
+    if (isHoliday(candidate, holidays)) continue;
+
+    const openMinutes = toMinutes(day.open);
+    const closeMinutes = toMinutes(day.close);
+    if (openMinutes === null || closeMinutes === null) continue;
+
+    if (offset === 0) {
+      if (nowMinutes >= openMinutes && nowMinutes < closeMinutes) {
+        return { isOpen: true };
+      }
+      if (nowMinutes < openMinutes) {
+        return { isOpen: false, nextOpen: `${dayKey} ${day.open}` };
+      }
+      continue;
+    }
+
+    return { isOpen: false, nextOpen: `${dayKey} ${day.open}` };
+  }
+
+  return { isOpen: false };
 }
 
 export async function GET(request: Request) {
@@ -101,12 +172,21 @@ export async function GET(request: Request) {
       const total = typeof res.hits?.total === 'object' ? res.hits.total.value : (res.hits?.total ?? 0);
       totalHits += total;
       results[index] = {
-        hits: hits.map((h: any) => ({
-          id: h._id,
-          score: h._score,
-          ...h._source,
-          highlights: h.highlight ?? {},
-        })),
+        hits: hits.map((h: any) => {
+          const source = h._source ?? {};
+          const mapped: Record<string, any> = {
+            id: h._id,
+            score: h._score,
+            ...source,
+            highlights: h.highlight ?? {},
+          };
+          if (index === 'vets') {
+            const status = getClinicStatus(source.operatingHours, source.holidays);
+            mapped.isOpen = status.isOpen;
+            mapped.nextOpen = status.nextOpen;
+          }
+          return mapped;
+        }),
         total,
       };
     });

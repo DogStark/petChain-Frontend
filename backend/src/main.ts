@@ -1,5 +1,5 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
@@ -98,6 +98,30 @@ async function bootstrap() {
       forbidNonWhitelisted: true,
       transform: true,
       transformOptions: { enableImplicitConversion: true },
+      exceptionFactory: (errors) => {
+        const flatten = (
+          errs: typeof errors,
+          parentPath = '',
+        ): Record<string, string[]> => {
+          const result: Record<string, string[]> = {};
+          for (const err of errs) {
+            const path = parentPath ? `${parentPath}.${err.property}` : err.property;
+            if (err.constraints) {
+              result[path] = Object.values(err.constraints);
+            }
+            if (err.children && err.children.length > 0) {
+              Object.assign(result, flatten(err.children, path));
+            }
+          }
+          return result;
+        };
+        return new BadRequestException({
+          statusCode: 400,
+          error: 'Bad Request',
+          message: 'Validation failed',
+          errors: flatten(errors),
+        });
+      },
     }),
   );
 
