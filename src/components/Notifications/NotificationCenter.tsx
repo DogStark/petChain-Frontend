@@ -23,6 +23,24 @@ const FILTERS: Array<{ value: NotificationCategory | 'ALL'; label: string }> = [
 // stays bounded no matter how long the notification history grows.
 const PAGE_SIZE = 20;
 
+// ─── Category grouping ────────────────────────────────────────────────────────
+// Groups keep the order their first row appears in, so the feed's newest-first
+// ordering carries through to the group headers.
+interface NotificationGroup {
+  category: NotificationCategory;
+  rows: AppNotification[];
+}
+
+function groupByCategory(items: AppNotification[]): NotificationGroup[] {
+  const groups = new Map<NotificationCategory, AppNotification[]>();
+  for (const n of items) {
+    const rows = groups.get(n.category);
+    if (rows) rows.push(n);
+    else groups.set(n.category, [n]);
+  }
+  return Array.from(groups, ([category, rows]) => ({ category, rows }));
+}
+
 // ─── Single notification row ──────────────────────────────────────────────────
 function NotifRow({ n, onRead }: { n: AppNotification; onRead: (id: string) => void }) {
   const timeAgo = formatDistanceToNow(new Date(n.createdAt), { addSuffix: true });
@@ -119,6 +137,30 @@ export default function NotificationCenter() {
   const hiddenUnread = filteredNotifications.slice(visibleCount).filter((n) => !n.isRead).length;
 
   const loadMore = () => setPageWindow({ filter: activeFilter, count: visibleCount + PAGE_SIZE });
+
+  // Groups hold only the rows on the current page. Unread counts cover every
+  // loaded row in the filter, so a group's badge is not understated while its
+  // rows are paged out of view.
+  const groups = groupByCategory(visibleNotifications);
+  const unreadByCategory = filteredNotifications.reduce<Partial<Record<NotificationCategory, number>>>(
+    (acc, n) => {
+      if (!n.isRead) acc[n.category] = (acc[n.category] ?? 0) + 1;
+      return acc;
+    },
+    {},
+  );
+
+  // Collapsed state is kept per category and survives paging and filter changes.
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<NotificationCategory>>(
+    () => new Set(),
+  );
+  const toggleGroup = (category: NotificationCategory) =>
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(category)) next.delete(category);
+      else next.add(category);
+      return next;
+    });
 
   // Close on Escape
   useEffect(() => {
@@ -267,15 +309,56 @@ export default function NotificationCenter() {
             </div>
           ) : (
             <>
-              <div
-                className="divide-y divide-gray-100"
-                role="list"
-                aria-label="Notification list"
-                aria-busy={isLoading}
-              >
-                {visibleNotifications.map((n) => (
-                  <NotifRow key={n.id} n={n} onRead={markRead} />
-                ))}
+              <div aria-busy={isLoading}>
+                {groups.map(({ category, rows }) => {
+                  const isCollapsed = collapsedGroups.has(category);
+                  const listId = `notification-group-${category}`;
+                  const unread = unreadByCategory[category] ?? 0;
+                  return (
+                    <section key={category} className="border-b border-gray-100">
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(category)}
+                        aria-expanded={!isCollapsed}
+                        aria-controls={listId}
+                        className="w-full flex items-center gap-2 px-4 py-2.5 bg-gray-50 hover:bg-gray-100 transition-colors text-left"
+                      >
+                        <span aria-hidden="true">{CATEGORY_ICONS[category] ?? '🔔'}</span>
+                        <span className="flex-1 text-xs font-semibold text-gray-700">
+                          {CATEGORY_LABELS[category] ?? category}
+                        </span>
+                        {unread > 0 && (
+                          <span className="text-[10px] font-bold bg-blue-600 text-white px-1.5 py-0.5 rounded-full">
+                            {unread} unread
+                          </span>
+                        )}
+                        <span className="text-[10px] text-gray-400">{rows.length}</span>
+                        <svg
+                          className={`w-4 h-4 text-gray-400 transition-transform ${isCollapsed ? '' : 'rotate-180'}`}
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth={2}
+                          aria-hidden="true"
+                        >
+                          <polyline points="6 9 12 15 18 9" />
+                        </svg>
+                      </button>
+                      {!isCollapsed && (
+                        <div
+                          id={listId}
+                          className="divide-y divide-gray-100"
+                          role="list"
+                          aria-label={`${CATEGORY_LABELS[category] ?? category} notifications`}
+                        >
+                          {rows.map((n) => (
+                            <NotifRow key={n.id} n={n} onRead={markRead} />
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })}
               </div>
 
               {hasMore && (
