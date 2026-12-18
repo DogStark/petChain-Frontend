@@ -63,6 +63,7 @@ export default function PetProfilePage({ pet }: PetProfilePageProps) {
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [shareStatus, setShareStatus] = useState<string | null>(null);
   const [form, setForm] = useState({
     lastSeenLocation: '',
     contactInfo: '',
@@ -97,6 +98,56 @@ export default function PetProfilePage({ pet }: PetProfilePageProps) {
       color: report.color || pet?.color || '',
     };
   }, [report, pet]);
+
+  const shareTitle = pet?.name ? `${pet.name}'s profile` : 'Pet profile';
+  const shareDescription = useMemo(() => {
+    const parts = [pet?.species, pet?.breed, pet?.color].filter(Boolean);
+    if (parts.length > 0) {
+      return `${shareTitle} — ${parts.join(', ')}`;
+    }
+    return `View ${shareTitle} and emergency details.`;
+  }, [pet, shareTitle]);
+  const shareImage = pet?.photoUrl;
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const setMeta = (attr: 'name' | 'property', key: string, content: string) => {
+      let el = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+    setMeta('property', 'og:title', shareTitle);
+    setMeta('property', 'og:description', shareDescription);
+    if (shareImage) setMeta('property', 'og:image', shareImage);
+    setMeta('name', 'twitter:card', shareImage ? 'summary_large_image' : 'summary');
+    setMeta('name', 'twitter:title', shareTitle);
+    setMeta('name', 'twitter:description', shareDescription);
+    if (shareImage) setMeta('name', 'twitter:image', shareImage);
+  }, [shareTitle, shareDescription, shareImage]);
+
+  const handleShare = useCallback(async () => {
+    if (typeof window === 'undefined') return;
+    const url = window.location.href;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const input = document.createElement('input');
+        input.value = url;
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand('copy');
+        document.body.removeChild(input);
+      }
+      setShareStatus('Profile link copied to clipboard.');
+    } catch {
+      setShareStatus('Unable to copy link. Please copy it from the address bar.');
+    }
+  }, []);
 
   const handleMarkMissing = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -147,6 +198,17 @@ export default function PetProfilePage({ pet }: PetProfilePageProps) {
   return (
     <main className="pet-profile">
       <h1>{pet?.name ? `${pet.name}'s profile` : 'Pet profile'}</h1>
+
+      <div className="pet-profile__share">
+        <button type="button" onClick={handleShare}>
+          Share profile
+        </button>
+        {shareStatus ? (
+          <p role="status" className="pet-profile__share-status">
+            {shareStatus}
+          </p>
+        ) : null}
+      </div>
 
       {profileError ? (
         <p role="alert" className="pet-profile__error">
@@ -243,13 +305,6 @@ export default function PetProfilePage({ pet }: PetProfilePageProps) {
       </section>
 
       <section aria-labelledby="emergency-profile-heading" className="pet-profile__emergency">
-        <h2 id="emergency-profile-heading">Emergency profile</h2>
-        {profileLoading ? (
-          <p aria-live="polite">Loading emergency profile…</p>
-        ) : (
-          <EmergencyProfileForm petId={petId} initialProfile={profile} />
-        )}
-      </section>
-    </main>
-  );
-}
+        <h2 id="emergency-profile-heading">Emergency
+
+/* … truncated 240 chars — edit only what you need near the top … */
