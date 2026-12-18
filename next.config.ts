@@ -17,7 +17,7 @@ const withBundleAnalyzer = require('@next/bundle-analyzer')({
 // PWA: the service worker is same-origin, so worker-src 'self' and
 // manifest-src 'self' are sufficient. No wildcard (*) sources are used.
 // Extend the arrays below when adding new trusted origins.
-const CSP_SCRIPT_SRC = ["'self'", "'unsafe-inline'", "https://www.gstatic.com"];
+const CSP_SCRIPT_SRC = ["'self'", "https://www.gstatic.com"];
 const CSP_STYLE_SRC = ["'self'", "'unsafe-inline'"];
 const CSP_IMG_SRC = ["'self'", "data:", "blob:"];
 const CSP_FONT_SRC = ["'self'", "https://fonts.gstatic.com"];
@@ -74,6 +74,10 @@ const nextConfig: NextConfig = {
             value: contentSecurityPolicy,
           },
           {
+            key: 'Strict-Transport-Security',
+            value: 'max-age=63072000; includeSubDomains; preload',
+          },
+          {
             key: 'X-Content-Type-Options',
             value: 'nosniff',
           },
@@ -84,6 +88,10 @@ const nextConfig: NextConfig = {
           {
             key: 'Referrer-Policy',
             value: 'strict-origin-when-cross-origin',
+          },
+          {
+            key: 'Permissions-Policy',
+            value: 'camera=(), microphone=()',
           },
         ],
       },

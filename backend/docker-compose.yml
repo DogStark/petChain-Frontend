@@ -57,6 +57,8 @@ services:
     environment:
       # Update virus definitions on startup
       CLAMAV_NO_FRESHCLAMD: 'false'
+      # Run freshclam on a schedule so definitions stay current
+      CLAMAV_FRESHCLAMD_CHECK: '3600'
     networks:
       - petchain_network
     healthcheck:
@@ -65,6 +67,21 @@ services:
       timeout: 10s
       retries: 3
       start_period: 120s
+
+  # Scheduled virus definition updater (runs freshclam periodically)
+  clamav-updater:
+    image: clamav/clamav:latest
+    container_name: petchain_clamav_updater
+    restart: unless-stopped
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - 'while true; do freshclam --quiet || true; sleep 3600; done'
+    volumes:
+      - clamav_data:/var/lib/clamav
+    depends_on:
+      - clamav
+    networks:
+      - petchain_network
 
 volumes:
   postgres_data:
