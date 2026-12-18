@@ -32,6 +32,8 @@ interface BookingModalProps {
   initialClinicName?: string;
   /** Pre-select an appointment type when the modal is opened from a service card. */
   initialAppointmentType?: AppointmentType;
+  /** Phone number from the user's profile, used to pre-fill SMS reminders. */
+  initialPhoneNumber?: string;
 }
 
 const APPOINTMENT_TYPES: { value: AppointmentType; label: string; color: string }[] = [
@@ -78,6 +80,7 @@ export default function BookingModal({
   initialClinicId,
   initialClinicName,
   initialAppointmentType,
+  initialPhoneNumber,
 }: BookingModalProps) {
   const { trigger } = useHaptic();
   const { announce } = useAnnouncement();
@@ -91,6 +94,9 @@ export default function BookingModal({
     time: '09:00',
     notes: '',
   });
+  const [smsOptIn, setSmsOptIn] = useState(false);
+  const [phoneNumber, setPhoneNumber] = useState(initialPhoneNumber ?? '');
+  const [bookingConfirmation, setBookingConfirmation] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<unknown | null>(null);
@@ -102,6 +108,13 @@ export default function BookingModal({
   const [occurrences, setOccurrences] = useState(4);
   const [availabilityByPet, setAvailabilityByPet] = useState<Record<string, boolean>>({});
   const [isCheckingAvailability, setIsCheckingAvailability] = useState(false);
+
+  // Keep the phone number in sync if the profile value arrives after mount.
+  useEffect(() => {
+    if (initialPhoneNumber && !phoneNumber) {
+      setPhoneNumber(initialPhoneNumber);
+    }
+  }, [initialPhoneNumber, phoneNumber]);
 
   const recurringDates = React.useMemo(() => {
     if (recurrence === 'none' || !formData.date) return [];
@@ -142,8 +155,12 @@ export default function BookingModal({
       const futureError = validateNotFuture(formData.date, 'Appointment date');
       if (futureError) next.date = futureError;
     }
+    if (smsOptIn && !phoneNumber.trim()) {
+      next.phoneNumber = 'Please enter a phone number for SMS reminders';
+    }
     if (formData.notes.length > NOTES_MAX_LENGTH) {
       next.notes = `Notes must be ${NOTES_MAX_LENGTH} characters or fewer`;
+    }
     }
     const orderingErrors = validateDateOrdering({
       appointmentDate: formData.date,
@@ -151,7 +168,12 @@ export default function BookingModal({
     Object.assign(next, orderingErrors);
     setErrors(next);
     return Object.keys(next).length === 0;
-  }, [formData.petIds, formData.vetId, formData.date, formData.notes, initialClinicId]);
+    if (smsOptIn && !phoneNumber.trim()) {
+      next.phoneNumber = 'Please enter a phone number for SMS reminders';
+    }
+    if (formData.notes.length > NOTES_MAX_LENGTH) {
+      next.notes = `Notes must be ${NOTES_MAX_LENGTH} characters or fewer`;
+    }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -173,6 +195,8 @@ export default function BookingModal({
         appointmentType: formData.appointmentType,
         time: formData.time,
         notes: formData.notes.trim() || undefined,
+        smsReminderOptIn: smsOptIn,
+        phoneNumber: smsOptIn ? phoneNumber.trim() : undefined,
       };
       if (recurrence === 'none') {
         await appointmentsAPI.createAppointment({ ...booking, date: formData.date });
@@ -183,16 +207,19 @@ export default function BookingModal({
           occurrences,
         );
       }
-      trigger('success');
       const petCount = formData.petIds.length;
-      announce(
+      const confirmationMessage =
         recurrence === 'none'
           ? petCount > 1
             ? `Appointment booked successfully for ${petCount} pets.`
             : 'Appointment booked successfully.'
-          : `${occurrences} appointments booked successfully.`,
-        'success',
-      );
+          : `${occurrences} appointments booked successfully.`;
+      const smsNote = smsOptIn
+        ? ' You will receive SMS reminders at ' + phoneNumber.trim() + '.'
+        : '';
+      setBookingConfirmation(confirmationMessage + smsNote);
+      trigger('success');
+      announce(confirmationMessage + smsNote, 'success');
       onClose();
     } catch (err: unknown) {
       const bookingError = normalizeAppointmentBookingError(err);
@@ -260,16 +287,16 @@ export default function BookingModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="booking-modal-title"
-      ref={dialogRef}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
     >
       <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 id="booking-modal-title" className="text-lg font-semibold text-gray-900">
-            Book Appointment
+            Book Appointment{initialClinicName ? ` — ${initialClinicName}` : ''}
           </h2>
           <button
             type="button"
@@ -281,6 +308,16 @@ export default function BookingModal({
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        {bookingConfirmation && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-4 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800"
+          >
+            {bookingConfirmation}
+          </div>
+        )}
 
         {initialClinicName && (
           <p className="mb-4 text-sm text-gray-600">Clinic: {initialClinicName}</p>
@@ -392,6 +429,45 @@ export default function BookingModal({
               </button>
             </div>
           )}
+
+          <fieldset className="rounded-lg border border-gray-200 p-3">
+            <legend className="text-sm font-medium text-gray-900">SMS Reminders</legend>
+            <div className="mt-2 flex items-start gap-2">
+              <input
+                id="sms-opt-in"
+                type="checkbox"
+                checked={smsOptIn}
+                onChange={(e) => setSmsOptIn(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+              />
+              <label htmlFor="sms-opt-in" className="text-sm text-gray-700">
+                Send me SMS reminders about this appointment
+              </label>
+            </div>
+            {smsOptIn && (
+              <div className="mt-3">
+                <label htmlFor="sms-phone-number" className="block text-sm font-medium text-gray-700">
+                  Phone number
+                </label>
+                <input
+                  id="sms-phone-number"
+                  type="tel"
+                  autoComplete="tel"
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  aria-invalid={Boolean(errors.phoneNumber)}
+                  aria-describedby={errors.phoneNumber ? 'sms-phone-number-error' : undefined}
+                  placeholder="+1 555 123 4567"
+                  className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+                {errors.phoneNumber && (
+                  <p id="sms-phone-number-error" role="alert" className="mt-1 text-xs text-red-600">
+                    {errors.phoneNumber}
+                  </p>
+                )}
+              </div>
+            )}
+          </fieldset>
 
           <div className="flex justify-end gap-2 pt-2">
             <TouchButton type="button" variant="secondary" onClick={onClose}>

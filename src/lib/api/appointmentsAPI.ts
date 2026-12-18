@@ -98,6 +98,19 @@ export interface CreateAppointmentDto {
   date: string;
   time: string;
   notes?: string;
+  smsReminderOptIn?: boolean;
+  phoneNumber?: string;
+}
+
+export interface SmsReminderOptInPayload {
+  smsReminderOptIn: boolean;
+  phoneNumber?: string;
+}
+
+export interface SmsReminderOptInResponse {
+  smsReminderOptIn: boolean;
+  phoneNumber?: string;
+  confirmationMessage: string;
 }
 
 export interface MultiPetAvailabilityRequest {
@@ -167,6 +180,8 @@ export interface CreateAppointmentPayload {
   type: 'VACCINATION' | 'CHECKUP' | 'EMERGENCY' | 'GROOMING' | 'OTHER';
   reason?: string;
   notes?: string;
+  smsReminderOptIn?: boolean;
+  phoneNumber?: string;
 }
 
 export interface CreateMultiPetAppointmentPayload {
@@ -280,6 +295,8 @@ class AppointmentsAPI {
       duration: 30,
       reason: dto.notes,
       notes: dto.notes,
+      smsReminderOptIn: dto.smsReminderOptIn,
+      phoneNumber: dto.smsReminderOptIn ? dto.phoneNumber : undefined,
     };
 
     try {
