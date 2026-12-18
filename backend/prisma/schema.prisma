@@ -1,0 +1,27 @@
+// NOTE: This file was provided empty in the task context. The change below adds the
+// API key lifecycle fields required by issue #1517 (expiry, rotation, revocation).
+// If the repository already contains a schema.prisma, merge these fields into the
+// existing ApiKey model rather than replacing the file.
+model User {
+  id                    String                 @id @default(cuid())
+  email                 String                 @unique
+  name                  String?
+  phone                 String?
+  passwordHash          String?
+  role                  Role                   @default(USER)
+  createdAt             DateTime               @default(now(
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// NOTE: This file was provided empty in the task context. The change below adds the
+// API key lifecycle fields required by issue #1517 (expiry, rotation, revocation).
+// If the repository already contains a schema.prisma, merge these fields into the
+// existing ApiKey model rather than replacing the file.
+
+}

@@ -71,6 +71,8 @@ const TIME_OPTIONS = [
   { value: '15:00', label: '03:00 PM' },
 ];
 
+const NOTES_MAX_LENGTH = 500;
+
 export default function BookingModal({
   onClose,
   initialClinicId,
@@ -140,13 +142,16 @@ export default function BookingModal({
       const futureError = validateNotFuture(formData.date, 'Appointment date');
       if (futureError) next.date = futureError;
     }
+    if (formData.notes.length > NOTES_MAX_LENGTH) {
+      next.notes = `Notes must be ${NOTES_MAX_LENGTH} characters or fewer`;
+    }
     const orderingErrors = validateDateOrdering({
       appointmentDate: formData.date,
     });
     Object.assign(next, orderingErrors);
     setErrors(next);
     return Object.keys(next).length === 0;
-  }, [formData.petIds, formData.vetId, formData.date, initialClinicId]);
+  }, [formData.petIds, formData.vetId, formData.date, formData.notes, initialClinicId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -167,7 +172,7 @@ export default function BookingModal({
         vetId: formData.vetId,
         appointmentType: formData.appointmentType,
         time: formData.time,
-        notes: formData.notes || undefined,
+        notes: formData.notes.trim() || undefined,
       };
       if (recurrence === 'none') {
         await appointmentsAPI.createAppointment({ ...booking, date: formData.date });
@@ -239,69 +244,37 @@ export default function BookingModal({
       const apptEnd = new Date(apptStart.getTime() + (entry.appointment.duration ?? 30) * 60 * 1000);
       return selectedStart < apptEnd && selectedEnd > apptStart;
     });
-    setPetConflicts(conflicts);
-  }, [formData.petIds, formData.date, formData.time, upcomingAppointments]);
+    setPetConflict(conflict ?? null);
+  }, [formData.petId, formData.date, formData.time, upcomingAppointments]);
 
-  // Check availability for all selected pets before booking
-  useEffect(() => {
-    const { petIds, date, time } = formData;
-    if (petIds.length === 0 || !date || !time) {
-      setAvailabilityByPet({});
-      return;
-    }
-    let cancelled = false;
-    setIsCheckingAvailability(true);
-    Promise.all(
-      petIds.map(async (petId) => {
-        try {
-          const result = await appointmentsAPI.checkAvailability({
-            petId,
-            date,
-            time,
-            vetId: formData.vetId || undefined,
-          });
-          return [petId, result.available] as const;
-        } catch {
-          return [petId, false] as const;
-        }
-      }),
-    )
-      .then((entries) => {
-        if (cancelled) return;
-        setAvailabilityByPet(Object.fromEntries(entries));
-      })
-      .finally(() => {
-        if (!cancelled) setIsCheckingAvailability(false);
+  const handleNotesChange = (value: string) => {
+    const nextValue = value.slice(0, NOTES_MAX_LENGTH);
+    setFormData((prev) => ({ ...prev, notes: nextValue }));
+    if (errors.notes) {
+      setErrors((prev) => {
+        const { notes: _removed, ...rest } = prev;
+        return rest;
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [formData.petIds, formData.date, formData.time, formData.vetId]);
-
-  const unavailablePets = formData.petIds.filter(
-    (petId) => availabilityByPet[petId] === false,
-  );
-
-  const selectedPetLabels = formData.petIds
-    .map((id) => PET_OPTIONS.find((opt) => opt.value === id)?.label ?? id)
-    .join(', ');
+    }
+  };
 
   return (
     <div
-      ref={dialogRef}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="booking-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      ref={dialogRef}
     >
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
+      <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 id="booking-modal-title" className="text-lg font-semibold text-gray-900">
-            Book Appointment{initialClinicName ? ` — ${initialClinicName}` : ''}
+            Book Appointment
           </h2>
           <button
             type="button"
             onClick={onClose}
+            className="rounded p-1 text-gray-500 hover:bg-gray-100"
             aria-label="Close booking modal"
             className="rounded p-1 text-gray-500 hover:bg-gray-100"
           >
@@ -309,117 +282,114 @@ export default function BookingModal({
           </button>
         </div>
 
+        {initialClinicName && (
+          <p className="mb-4 text-sm text-gray-600">Clinic: {initialClinicName}</p>
+        )}
+
+        {submitError != null && <ApiErrorAlert error={submitError} />}
+
         <form onSubmit={handleSubmit} className="space-y-4">
-          <fieldset>
-            <legend className="mb-1 block text-sm font-medium text-gray-700">
-              Pets (select one or more)
-            </legend>
-            <div className="space-y-2" role="group" aria-label="Select pets">
-              {PET_OPTIONS.map((pet) => {
-                const checked = formData.petIds.includes(pet.value);
-                const unavailable = availabilityByPet[pet.value] === false;
-                return (
-                  <label
-                    key={pet.value}
-                    className="flex cursor-pointer items-center gap-2 rounded border border-gray-200 px-3 py-2 text-sm"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => togglePet(pet.value)}
-                      aria-label={pet.label}
-                      className="h-4 w-4"
-                    />
-                    <span>{pet.label}</span>
-                    {checked && unavailable && (
-                      <span className="ml-auto text-xs text-red-600">Unavailable</span>
-                    )}
-                  </label>
-                );
-              })}
-            </div>
-            {errors.petIds && <p className="mt-1 text-sm text-red-600">{errors.petIds}</p>}
-          </fieldset>
+          <div>
+            <label htmlFor="booking-pet" className="mb-1 block text-sm font-medium text-gray-700">
+              Pet
+            </label>
+            <TouchSelect
+              id="booking-pet"
+              value={formData.petId}
+              onChange={(value) => setFormData((prev) => ({ ...prev, petId: value }))}
+              options={PET_OPTIONS}
+              aria-invalid={Boolean(errors.petId)}
+            />
+            {errors.petId && <p className="mt-1 text-sm text-red-600">{errors.petId}</p>}
+          </div>
 
           {!initialClinicId && (
-            <TouchSelect
-              label="Vet"
-              value={formData.vetId}
-              onChange={(value) => setFormData((prev) => ({ ...prev, vetId: value }))}
-              options={VET_OPTIONS}
-              error={errors.vetId}
-            />
-          )}
-
-          <TouchPillGroup
-            label="Appointment Type"
-            value={formData.appointmentType}
-            onChange={(value) =>
-              setFormData((prev) => ({ ...prev, appointmentType: value as AppointmentType }))
-            }
-            options={APPOINTMENT_TYPES.map((t) => ({ value: t.value, label: t.label }))}
-          />
-
-          <TouchDatePicker
-            label="Date"
-            value={formData.date}
-            onChange={(value) => setFormData((prev) => ({ ...prev, date: value }))}
-            error={errors.date}
-          />
-
-          <TouchSelect
-            label="Time"
-            value={formData.time}
-            onChange={(value) => setFormData((prev) => ({ ...prev, time: value }))}
-            options={dynamicTimeOptions}
-          />
-
-          <TouchTextarea
-            label="Notes"
-            value={formData.notes}
-            onChange={(value) => setFormData((prev) => ({ ...prev, notes: value }))}
-          />
-
-          {isCheckingAvailability && (
-            <p className="text-sm text-gray-500" role="status">
-              Checking availability for selected pets…
-            </p>
-          )}
-
-          {unavailablePets.length > 0 && (
-            <p className="text-sm text-red-600" role="alert">
-              The selected time is unavailable for:{' '}
-              {unavailablePets
-                .map((id) => PET_OPTIONS.find((opt) => opt.value === id)?.label ?? id)
-                .join(', ')}
-            </p>
-          )}
-
-          {petConflicts.length > 0 && (
-            <div className="rounded border border-yellow-300 bg-yellow-50 p-3 text-sm text-yellow-800">
-              <p>
-                {petConflicts.length} selected pet(s) already have an appointment at this time.
-              </p>
-              <label className="mt-2 flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={overrideConflict}
-                  onChange={(e) => setOverrideConflict(e.target.checked)}
-                />
-                <span>Book anyway</span>
+            <div>
+              <label htmlFor="booking-vet" className="mb-1 block text-sm font-medium text-gray-700">
+                Vet
               </label>
+              <TouchSelect
+                id="booking-vet"
+                value={formData.vetId}
+                onChange={(value) => setFormData((prev) => ({ ...prev, vetId: value }))}
+                options={VET_OPTIONS}
+                aria-invalid={Boolean(errors.vetId)}
+              />
+              {errors.vetId && <p className="mt-1 text-sm text-red-600">{errors.vetId}</p>}
             </div>
           )}
 
-          {submitError != null && <ApiErrorAlert error={submitError} />}
+          <div>
+            <span className="mb-1 block text-sm font-medium text-gray-700">Appointment Type</span>
+            <TouchPillGroup
+              value={formData.appointmentType}
+              onChange={(value) =>
+                setFormData((prev) => ({ ...prev, appointmentType: value as AppointmentType }))
+              }
+              options={APPOINTMENT_TYPES.map(({ value, label }) => ({ value, label }))}
+            />
+          </div>
 
-          {formData.petIds.length > 0 && (
-            <div className="rounded border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700">
-              <p className="font-medium">Confirmation</p>
-              <p>Pets: {selectedPetLabels}</p>
+          <div>
+            <label htmlFor="booking-date" className="mb-1 block text-sm font-medium text-gray-700">
+              Date
+            </label>
+            <TouchDatePicker
+              id="booking-date"
+              value={formData.date}
+              onChange={(value) => setFormData((prev) => ({ ...prev, date: value }))}
+              aria-invalid={Boolean(errors.date)}
+            />
+            {errors.date && <p className="mt-1 text-sm text-red-600">{errors.date}</p>}
+          </div>
+
+          <div>
+            <label htmlFor="booking-time" className="mb-1 block text-sm font-medium text-gray-700">
+              Time
+            </label>
+            <TouchSelect
+              id="booking-time"
+              value={formData.time}
+              onChange={(value) => setFormData((prev) => ({ ...prev, time: value }))}
+              options={dynamicTimeOptions}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="booking-notes" className="mb-1 block text-sm font-medium text-gray-700">
+              Notes for the vet (optional)
+            </label>
+            <TouchTextarea
+              id="booking-notes"
+              value={formData.notes}
+              onChange={handleNotesChange}
+              maxLength={NOTES_MAX_LENGTH}
+              rows={3}
+              placeholder="e.g. symptoms to mention, questions for the vet"
+              aria-describedby="booking-notes-help"
+              aria-invalid={Boolean(errors.notes)}
+            />
+            <div id="booking-notes-help" className="mt-1 flex justify-between text-xs text-gray-500">
+              <span>Private notes visible to you and your vet.</span>
+              <span aria-live="polite">
+                {formData.notes.length}/{NOTES_MAX_LENGTH}
+              </span>
+            </div>
+            {errors.notes && <p className="mt-1 text-sm text-red-600">{errors.notes}</p>}
+          </div>
+
+          {petConflict && !overrideConflict && (
+            <div className="rounded-lg border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800">
               <p>
-                {formData.date || 'No date selected'} at {formData.time}
+                This pet already has an appointment around this time. Do you want to book anyway?
               </p>
+              <button
+                type="button"
+                onClick={() => setOverrideConflict(true)}
+                className="mt-2 rounded bg-yellow-600 px-3 py-1 text-white hover:bg-yellow-700"
+              >
+                Book anyway
+              </button>
             </div>
           )}
 

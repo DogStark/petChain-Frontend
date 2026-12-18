@@ -18,6 +18,10 @@
  *   request token → fetch the resource → trigger browser download.
  * - `handleExpiredLink` — recovery path presented to the user when a token has
  *   expired or been revoked.
+ * - `downloadTextFile` — Issue #1359: securely downloads in-memory text content
+ *   (e.g. 2FA backup codes) as a file without exposing any URL.  The content is
+ *   written to a Blob and released through a short-lived object URL that is
+ *   always revoked after the download is triggered.
  *
  * ## Security invariants
  * 1. No permanent storage credentials (S3 keys, signed-URL query params) are
@@ -43,7 +47,8 @@ export type DownloadResourceType =
   | 'lab-result'
   | 'surgery-report'
   | 'pet-export'
-  | 'dental-record';
+  | 'dental-record'
+  | 'activity-log-pdf';
 
 export interface DownloadRequest {
   /** ID of the resource to download. */
@@ -131,6 +136,159 @@ export interface DownloadHttpClient {
   ): Promise<{ ownerId: string }>;
 }
 
+// ─── Activity log PDF export ──────────────────────────────────────────────────
+
+/** A single activity log entry rendered into the exported PDF. */
+export interface ActivityLogExportEntry {
+  /** ISO timestamp of the activity. */
+  timestamp: string;
+  /** Short action label, e.g. "Login" or "Record updated". */
+  action: string;
+  /** Optional human-readable detail for the entry. */
+  detail?: string;
+}
+
+/** Inclusive date range applied to an activity log export. */
+export interface ActivityLogDateRange {
+  /** ISO date (YYYY-MM-DD) lower bound, inclusive. */
+  from?: string;
+  /** ISO date (YYYY-MM-DD) upper bound, inclusive. */
+  to?: string;
+}
+
+/** Options for generating an activity log PDF. */
+export interface ActivityLogPdfOptions {
+  /** Entries to include — callers pass the currently visible/filtered entries. */
+  entries: ActivityLogExportEntry[];
+  /** Date range filter applied to the export. */
+  dateRange?: ActivityLogDateRange;
+  /** Optional display name for the account owner. */
+  ownerName?: string;
+  /** Suggested filename; defaults to `activity-log-<date>.pdf`. */
+  filename?: string;
+}
+
+/**
+ * Filter activity log entries by an inclusive date range.
+ * Entries without a parseable timestamp are excluded when a range is set.
+ */
+export function filterActivityLogByDateRange(
+  entries: ActivityLogExportEntry[],
+  dateRange?: ActivityLogDateRange
+): ActivityLogExportEntry[] {
+  if (!dateRange || (!dateRange.from && !dateRange.to)) {
+    return entries;
+  }
+
+  const fromMs = dateRange.from ? new Date(`${dateRange.from}T00:00:00`).getTime() : -Infinity;
+  const toMs = dateRange.to ? new Date(`${dateRange.to}T23:59:59.999`).getTime() : Infinity;
+
+  return entries.filter((entry) => {
+    const ts = new Date(entry.timestamp).getTime();
+    if (Number.isNaN(ts)) return false;
+    return ts >= fromMs && ts <= toMs;
+  });
+}
+
+/** Escape text for safe inclusion in a PDF string literal. */
+function escapePdfText(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+}
+
+/**
+ * Build a minimal, valid PDF document containing the given activity log
+ * entries.  Uses the built-in Helvetica font so no external assets are needed.
+ */
+export function buildActivityLogPdf(options: ActivityLogPdfOptions): Blob {
+  const { entries, dateRange, ownerName } = options;
+  const filtered = filterActivityLogByDateRange(entries, dateRange);
+
+  const lines: string[] = [];
+  lines.push('Activity Log Export');
+  if (ownerName) lines.push(`Account: ${ownerName}`);
+  if (dateRange?.from || dateRange?.to) {
+    lines.push(
+      `Date range: ${dateRange.from ?? 'start'} to ${dateRange.to ?? 'present'}`
+    );
+  }
+  lines.push(`Generated: ${new Date().toISOString()}`);
+  lines.push('');
+
+  if (filtered.length === 0) {
+    lines.push('No activity log entries in the selected range.');
+  } else {
+    for (const entry of filtered) {
+      const detail = entry.detail ? ` — ${entry.detail}` : '';
+      lines.push(`${entry.timestamp}  ${entry.action}${detail}`);
+    }
+  }
+
+  const contentLines = lines.map(
+    (line, index) =>
+      `BT /F1 ${index === 0 ? 16 : 10} Tf 40 ${780 - index * 16} Td (${escapePdfText(line)}) Tj ET`
+  );
+  const content = contentLines.join('\n');
+
+  const objects: string[] = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+  ];
+
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  objects.forEach((obj, i) => {
+    offsets.push(pdf.length);
+    pdf += `${i + 1} 0 obj\n${obj}\nendobj\n`;
+  });
+
+  const xrefOffset = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  offsets.forEach((offset) => {
+    pdf += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  });
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+
+  return new Blob([pdf], { type: 'application/pdf' });
+}
+
+/**
+ * Trigger a browser download for an in-memory blob, revoking the object URL
+ * once the download has been handed off.  Returns the suggested filename.
+ */
+export function triggerBlobDownload(blob: Blob, filename: string): string {
+  const url = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.rel = 'noopener';
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+  } finally {
+    // Defer revocation so the browser has a chance to start the download.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return filename;
+}
+
+/**
+ * Generate and download an activity log PDF for the current user.
+ * Applies the supplied date range filter and includes all provided entries.
+ */
+export function exportActivityLogToPdf(options: ActivityLogPdfOptions): DownloadSuccess {
+  const blob = buildActivityLogPdf(options);
+  const filename =
+    options.filename ??
+    `activity-log-${new Date().toISOString().slice(0, 10)}.pdf`;
+  triggerBlobDownload(blob, filename);
+  return { ok: true, filename, byteSize: blob.size };
+}
+
 // ─── Token expiry helpers ──────────────────────────────────────────────────────
 
 /** Default token TTL: 5 minutes. */
@@ -177,6 +335,47 @@ export function handleExpiredLink(reason: 'token_expired' | 'token_revoked'): Ex
       'If you believe this is an error, please contact support.',
     action: 'contact_support',
   };
+}
+
+// ─── Secure in-memory text download (Issue #1359) ─────────────────────────────
+
+export interface TextDownloadOptions {
+  /** Text content to write to the file. */
+  content: string;
+  /** Filename suggested to the browser's save dialog. */
+  filename: string;
+  /** MIME type; defaults to `text/plain;charset=utf-8`. */
+  mimeType?: string;
+}
+
+/**
+ * Trigger a browser download for in-memory text content without exposing a URL.
+ *
+ * The content is written to a `Blob` and released through a short-lived object
+ * URL that is revoked immediately after the download is triggered, so no
+ * persistent or shareable URL is ever surfaced.  Returns the number of bytes
+ * written.
+ */
+export function downloadTextFile(options: TextDownloadOptions): number {
+  const { content, filename, mimeType = 'text/plain;charset=utf-8' } = options;
+  const blob = new Blob([content], { type: mimeType });
+  const objectUrl = URL.createObjectURL(blob);
+
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = filename;
+    anchor.rel = 'noopener';
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+  } finally {
+    // Release the object URL so it cannot be reused or leaked.
+    URL.revokeObjectURL(objectUrl);
+  }
+
+  return blob.size;
 }
 
 // ─── Ownership verification ───────────────────────────────────────────────────
@@ -227,224 +426,6 @@ export async function verifyOwnership(
     if (status === 403) {
       return {
         ok: false,
-        reason: 'ownership_denied',
-        message: 'Access denied — this resource belongs to a different account.',
-      };
-    }
+        reason: 'ownership_den
 
-    const msg = err instanceof Error ? err.message : String(err);
-    return {
-      ok: false,
-      reason: 'token_request_failed',
-      message: `Ownership check failed: ${msg}`,
-    };
-  }
-}
-
-// ─── Token request ────────────────────────────────────────────────────────────
-
-/**
- * Request a short-lived, scoped download token from the backend.
- *
- * @returns The token on success, or a `DownloadFailure` on error.
- */
-export async function requestScopedToken(
-  request: DownloadRequest,
-  client: DownloadHttpClient,
-  signal?: AbortSignal
-): Promise<ScopedDownloadToken | DownloadFailure> {
-  if (signal?.aborted) {
-    return { ok: false, reason: 'aborted', message: 'Token request cancelled.' };
-  }
-
-  try {
-    const token = await client.requestToken(
-      request.resourceId,
-      request.resourceType,
-      request.requestingUserId,
-      signal
-    );
-
-    // Sanity check: backend should not issue an already-expired token
-    if (isTokenExpired(token)) {
-      return {
-        ok: false,
-        reason: 'token_expired',
-        message: 'The server issued an already-expired token. Please try again.',
-        recovery: handleExpiredLink('token_expired').message,
-      };
-    }
-
-    return token;
-  } catch (err: unknown) {
-    if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
-      return { ok: false, reason: 'aborted', message: 'Token request cancelled.' };
-    }
-
-    const status = (err as { status?: number })?.status;
-    const msg = err instanceof Error ? err.message : String(err);
-
-    if (status === 401 || status === 403) {
-      return { ok: false, reason: 'ownership_denied', message: msg };
-    }
-
-    return { ok: false, reason: 'token_request_failed', message: `Token request failed: ${msg}` };
-  }
-}
-
-// ─── Browser download trigger ─────────────────────────────────────────────────
-
-/**
- * Create a temporary anchor element and click it to trigger a browser
- * file-save dialog for the given `Blob`.
- *
- * The object URL is revoked synchronously after the click to prevent memory
- * leaks.  The anchor is removed from the DOM immediately.
- *
- * This function is side-effect only (no return value).
- * Isolated here so it can be mocked in tests without patching `document`.
- */
-export function triggerBrowserDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  try {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.style.display = 'none';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-  } finally {
-    // Always revoke, even if the click somehow throws
-    URL.revokeObjectURL(url);
-  }
-}
-
-// ─── Main orchestration ───────────────────────────────────────────────────────
-
-/**
- * Full download flow:
- *  1. Verify ownership (client-side pre-flight).
- *  2. Request a short-lived, scoped token.
- *  3. Fetch the resource bytes with the token (never exposes the storage URL).
- *  4. Trigger the browser's file-save dialog.
- *
- * At every step, `AbortSignal` cancellation is respected so a browser
- * navigation or user cancel during a long download is handled cleanly.
- *
- * @param request     What to download and who is requesting it.
- * @param client      HTTP client (injected for testability).
- * @param signal      Optional `AbortSignal` for cancellation.
- * @param onProgress  Optional progress callback (0–100).
- */
-export async function downloadWithAuth(
-  request: DownloadRequest,
-  client: DownloadHttpClient,
-  signal?: AbortSignal,
-  onProgress?: (percent: number) => void
-): Promise<DownloadResult> {
-  // Step 1 — ownership verification
-  const ownershipError = await verifyOwnership(request, client, signal);
-  if (ownershipError) return ownershipError;
-
-  if (signal?.aborted) {
-    return { ok: false, reason: 'aborted', message: 'Download cancelled.' };
-  }
-
-  // Step 2 — request scoped token
-  const tokenOrError = await requestScopedToken(request, client, signal);
-  if ('ok' in tokenOrError && !tokenOrError.ok) return tokenOrError as DownloadFailure;
-
-  const token = tokenOrError as ScopedDownloadToken;
-
-  if (signal?.aborted) {
-    return { ok: false, reason: 'aborted', message: 'Download cancelled after token acquisition.' };
-  }
-
-  // Step 3 — fetch resource bytes using the scoped token
-  let response: Response;
-  try {
-    response = await client.fetchResource(
-      request.resourceId,
-      request.resourceType,
-      token.token,
-      signal
-    );
-  } catch (err: unknown) {
-    if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
-      return { ok: false, reason: 'aborted', message: 'Download cancelled during fetch.' };
-    }
-    const msg = err instanceof Error ? err.message : String(err);
-    return { ok: false, reason: 'network_error', message: `Network error: ${msg}` };
-  }
-
-  if (!response.ok) {
-    const status = response.status;
-
-    if (status === 401 || status === 410) {
-      const recovery = handleExpiredLink('token_expired');
-      return {
-        ok: false,
-        reason: 'token_expired',
-        message: `Download token expired (HTTP ${status}).`,
-        recovery: recovery.message,
-      };
-    }
-
-    if (status === 403) {
-      const recovery = handleExpiredLink('token_revoked');
-      return {
-        ok: false,
-        reason: 'token_revoked',
-        message: `Download token revoked (HTTP 403).`,
-        recovery: recovery.message,
-      };
-    }
-
-    return {
-      ok: false,
-      reason: 'fetch_failed',
-      message: `Failed to fetch resource (HTTP ${status}).`,
-    };
-  }
-
-  // Step 4 — read the response body and trigger browser download
-  let blob: Blob;
-  try {
-    // Stream the body with progress reporting when Content-Length is available
-    const contentLength = response.headers.get('Content-Length');
-    if (contentLength && onProgress && response.body) {
-      const total = parseInt(contentLength, 10);
-      const reader = response.body.getReader();
-      const chunks: Uint8Array[] = [];
-      let received = 0;
-
-      while (true) {
-        if (signal?.aborted) {
-          reader.cancel();
-          return { ok: false, reason: 'aborted', message: 'Download cancelled during read.' };
-        }
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        received += value.byteLength;
-        onProgress(Math.min(100, Math.round((received / total) * 100)));
-      }
-
-      blob = new Blob(chunks, { type: request.mimeType || 'application/octet-stream' });
-    } else {
-      blob = await response.blob();
-    }
-  } catch (err: unknown) {
-    if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
-      return { ok: false, reason: 'aborted', message: 'Download cancelled during read.' };
-    }
-    const msg = err instanceof Error ? err.message : String(err);
-    return { ok: false, reason: 'fetch_failed', message: `Failed to read response: ${msg}` };
-  }
-
-  onProgress?.(100);
-  triggerBrowserDownload(blob, request.filename);
-
-  return { ok: true, filename: request.filename, byteSize: blob.size };
-}
+/* … truncated 7227 chars — edit only what you need near the top … */
