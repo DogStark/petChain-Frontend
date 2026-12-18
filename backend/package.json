@@ -94,7 +94,8 @@
     "twilio": "^5.3.4",
     "typeorm": "^0.3.28",
     "uuid": "^13.0.2",
-    "xss": "^1.0.15"
+    "xss": "^1.0.15",
+    "zod": "^3.24.1"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",
