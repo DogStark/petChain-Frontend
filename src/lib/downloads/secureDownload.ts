@@ -18,6 +18,10 @@
  *   request token → fetch the resource → trigger browser download.
  * - `handleExpiredLink` — recovery path presented to the user when a token has
  *   expired or been revoked.
+ * - `downloadTextFile` — Issue #1359: securely downloads in-memory text content
+ *   (e.g. 2FA backup codes) as a file without exposing any URL.  The content is
+ *   written to a Blob and released through a short-lived object URL that is
+ *   always revoked after the download is triggered.
  *
  * ## Security invariants
  * 1. No permanent storage credentials (S3 keys, signed-URL query params) are
@@ -179,6 +183,47 @@ export function handleExpiredLink(reason: 'token_expired' | 'token_revoked'): Ex
   };
 }
 
+// ─── Secure in-memory text download (Issue #1359) ─────────────────────────────
+
+export interface TextDownloadOptions {
+  /** Text content to write to the file. */
+  content: string;
+  /** Filename suggested to the browser's save dialog. */
+  filename: string;
+  /** MIME type; defaults to `text/plain;charset=utf-8`. */
+  mimeType?: string;
+}
+
+/**
+ * Trigger a browser download for in-memory text content without exposing a URL.
+ *
+ * The content is written to a `Blob` and released through a short-lived object
+ * URL that is revoked immediately after the download is triggered, so no
+ * persistent or shareable URL is ever surfaced.  Returns the number of bytes
+ * written.
+ */
+export function downloadTextFile(options: TextDownloadOptions): number {
+  const { content, filename, mimeType = 'text/plain;charset=utf-8' } = options;
+  const blob = new Blob([content], { type: mimeType });
+  const objectUrl = URL.createObjectURL(blob);
+
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = filename;
+    anchor.rel = 'noopener';
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+  } finally {
+    // Release the object URL so it cannot be reused or leaked.
+    URL.revokeObjectURL(objectUrl);
+  }
+
+  return blob.size;
+}
+
 // ─── Ownership verification ───────────────────────────────────────────────────
 
 /**
@@ -227,224 +272,6 @@ export async function verifyOwnership(
     if (status === 403) {
       return {
         ok: false,
-        reason: 'ownership_denied',
-        message: 'Access denied — this resource belongs to a different account.',
-      };
-    }
+        reason: 'ownership_den
 
-    const msg = err instanceof Error ? err.message : String(err);
-    return {
-      ok: false,
-      reason: 'token_request_failed',
-      message: `Ownership check failed: ${msg}`,
-    };
-  }
-}
-
-// ─── Token request ────────────────────────────────────────────────────────────
-
-/**
- * Request a short-lived, scoped download token from the backend.
- *
- * @returns The token on success, or a `DownloadFailure` on error.
- */
-export async function requestScopedToken(
-  request: DownloadRequest,
-  client: DownloadHttpClient,
-  signal?: AbortSignal
-): Promise<ScopedDownloadToken | DownloadFailure> {
-  if (signal?.aborted) {
-    return { ok: false, reason: 'aborted', message: 'Token request cancelled.' };
-  }
-
-  try {
-    const token = await client.requestToken(
-      request.resourceId,
-      request.resourceType,
-      request.requestingUserId,
-      signal
-    );
-
-    // Sanity check: backend should not issue an already-expired token
-    if (isTokenExpired(token)) {
-      return {
-        ok: false,
-        reason: 'token_expired',
-        message: 'The server issued an already-expired token. Please try again.',
-        recovery: handleExpiredLink('token_expired').message,
-      };
-    }
-
-    return token;
-  } catch (err: unknown) {
-    if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
-      return { ok: false, reason: 'aborted', message: 'Token request cancelled.' };
-    }
-
-    const status = (err as { status?: number })?.status;
-    const msg = err instanceof Error ? err.message : String(err);
-
-    if (status === 401 || status === 403) {
-      return { ok: false, reason: 'ownership_denied', message: msg };
-    }
-
-    return { ok: false, reason: 'token_request_failed', message: `Token request failed: ${msg}` };
-  }
-}
-
-// ─── Browser download trigger ─────────────────────────────────────────────────
-
-/**
- * Create a temporary anchor element and click it to trigger a browser
- * file-save dialog for the given `Blob`.
- *
- * The object URL is revoked synchronously after the click to prevent memory
- * leaks.  The anchor is removed from the DOM immediately.
- *
- * This function is side-effect only (no return value).
- * Isolated here so it can be mocked in tests without patching `document`.
- */
-export function triggerBrowserDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  try {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.style.display = 'none';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-  } finally {
-    // Always revoke, even if the click somehow throws
-    URL.revokeObjectURL(url);
-  }
-}
-
-// ─── Main orchestration ───────────────────────────────────────────────────────
-
-/**
- * Full download flow:
- *  1. Verify ownership (client-side pre-flight).
- *  2. Request a short-lived, scoped token.
- *  3. Fetch the resource bytes with the token (never exposes the storage URL).
- *  4. Trigger the browser's file-save dialog.
- *
- * At every step, `AbortSignal` cancellation is respected so a browser
- * navigation or user cancel during a long download is handled cleanly.
- *
- * @param request     What to download and who is requesting it.
- * @param client      HTTP client (injected for testability).
- * @param signal      Optional `AbortSignal` for cancellation.
- * @param onProgress  Optional progress callback (0–100).
- */
-export async function downloadWithAuth(
-  request: DownloadRequest,
-  client: DownloadHttpClient,
-  signal?: AbortSignal,
-  onProgress?: (percent: number) => void
-): Promise<DownloadResult> {
-  // Step 1 — ownership verification
-  const ownershipError = await verifyOwnership(request, client, signal);
-  if (ownershipError) return ownershipError;
-
-  if (signal?.aborted) {
-    return { ok: false, reason: 'aborted', message: 'Download cancelled.' };
-  }
-
-  // Step 2 — request scoped token
-  const tokenOrError = await requestScopedToken(request, client, signal);
-  if ('ok' in tokenOrError && !tokenOrError.ok) return tokenOrError as DownloadFailure;
-
-  const token = tokenOrError as ScopedDownloadToken;
-
-  if (signal?.aborted) {
-    return { ok: false, reason: 'aborted', message: 'Download cancelled after token acquisition.' };
-  }
-
-  // Step 3 — fetch resource bytes using the scoped token
-  let response: Response;
-  try {
-    response = await client.fetchResource(
-      request.resourceId,
-      request.resourceType,
-      token.token,
-      signal
-    );
-  } catch (err: unknown) {
-    if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
-      return { ok: false, reason: 'aborted', message: 'Download cancelled during fetch.' };
-    }
-    const msg = err instanceof Error ? err.message : String(err);
-    return { ok: false, reason: 'network_error', message: `Network error: ${msg}` };
-  }
-
-  if (!response.ok) {
-    const status = response.status;
-
-    if (status === 401 || status === 410) {
-      const recovery = handleExpiredLink('token_expired');
-      return {
-        ok: false,
-        reason: 'token_expired',
-        message: `Download token expired (HTTP ${status}).`,
-        recovery: recovery.message,
-      };
-    }
-
-    if (status === 403) {
-      const recovery = handleExpiredLink('token_revoked');
-      return {
-        ok: false,
-        reason: 'token_revoked',
-        message: `Download token revoked (HTTP 403).`,
-        recovery: recovery.message,
-      };
-    }
-
-    return {
-      ok: false,
-      reason: 'fetch_failed',
-      message: `Failed to fetch resource (HTTP ${status}).`,
-    };
-  }
-
-  // Step 4 — read the response body and trigger browser download
-  let blob: Blob;
-  try {
-    // Stream the body with progress reporting when Content-Length is available
-    const contentLength = response.headers.get('Content-Length');
-    if (contentLength && onProgress && response.body) {
-      const total = parseInt(contentLength, 10);
-      const reader = response.body.getReader();
-      const chunks: Uint8Array[] = [];
-      let received = 0;
-
-      while (true) {
-        if (signal?.aborted) {
-          reader.cancel();
-          return { ok: false, reason: 'aborted', message: 'Download cancelled during read.' };
-        }
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        received += value.byteLength;
-        onProgress(Math.min(100, Math.round((received / total) * 100)));
-      }
-
-      blob = new Blob(chunks, { type: request.mimeType || 'application/octet-stream' });
-    } else {
-      blob = await response.blob();
-    }
-  } catch (err: unknown) {
-    if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
-      return { ok: false, reason: 'aborted', message: 'Download cancelled during read.' };
-    }
-    const msg = err instanceof Error ? err.message : String(err);
-    return { ok: false, reason: 'fetch_failed', message: `Failed to read response: ${msg}` };
-  }
-
-  onProgress?.(100);
-  triggerBrowserDownload(blob, request.filename);
-
-  return { ok: true, filename: request.filename, byteSize: blob.size };
-}
+/* … truncated 7227 chars — edit only what you need near the top … */
