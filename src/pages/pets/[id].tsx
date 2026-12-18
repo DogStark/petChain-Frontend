@@ -13,6 +13,7 @@ import PetDocumentsManager from '@/components/Pets/PetDocumentsManager';
 import PrescriptionRefillButton from '@/components/Pets/PrescriptionRefillButton';
 import PetIdentityCard from '@/components/PetIdentityCard';
 import PetTransferTimeline from '@/components/Pets/PetTransferTimeline';
+import WeightTrendChart from '@/components/Pets/WeightTrendChart';
 import styles from '@/styles/pages/PetDetailPage.module.css';
 import { getApiBaseUrl } from '@/lib/api/apiBaseUrl';
 import { calculatePetAge } from '@/utils/petAge';
@@ -450,6 +451,12 @@ export default function PetDetailPage() {
         <div className={styles.section}>
           <h2 className={styles.sectionTitle}>Ownership History</h2>
           <PetTransferTimeline petId={pet.id} />
+        </div>
+
+        {/* Weight Trend Section */}
+        <div className={styles.section}>
+          <h2 className={styles.sectionTitle}>Weight trend</h2>
+          <WeightTrendChart petId={pet.id} />
         </div>
 
         {/* Pet Details Section */}
