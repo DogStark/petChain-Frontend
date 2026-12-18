@@ -14,6 +14,7 @@ export interface PetDetails {
 export interface VaccinationRecord {
   name: string;
   dateAdministered: string;
+  batchNumber?: string;
   nextDueDate?: string;
   administeredBy?: string;
   notes?: string;
@@ -43,6 +44,14 @@ export interface MedicationRecord {
   prescribedBy?: string;
 }
 
+export interface LabResultRecord {
+  testName: string;
+  result: string;
+  referenceRange?: string;
+  date?: string;
+  notes?: string;
+}
+
 export interface EmergencyContact {
   name: string;
   relationship?: string;
@@ -56,6 +65,7 @@ export interface MedicalRecordsExportData {
   surgeries: SurgeryRecord[];
   allergies: AllergyRecord[];
   medications: MedicationRecord[];
+  labResults?: LabResultRecord[];
   emergencyContacts: EmergencyContact[];
 }
 
@@ -69,7 +79,7 @@ const CSV_SECTIONS: Array<{
   {
     key: 'vaccinations',
     title: 'Vaccinations',
-    columns: ['name', 'dateAdministered', 'nextDueDate', 'administeredBy', 'notes'],
+    columns: ['name', 'dateAdministered', 'batchNumber', 'nextDueDate', 'administeredBy', 'notes'],
   },
   {
     key: 'surgeries',
@@ -87,11 +97,92 @@ const CSV_SECTIONS: Array<{
     columns: ['name', 'dosage', 'frequency', 'startDate', 'endDate', 'prescribedBy'],
   },
   {
+    key: 'labResults',
+    title: 'Lab Results',
+    columns: ['testName', 'result', 'referenceRange', 'date', 'notes'],
+  },
+  {
     key: 'emergencyContacts',
     title: 'Emergency Contacts',
     columns: ['name', 'relationship', 'phone', 'email'],
   },
 ];
+
+/**
+ * Required fields per medical record type. Records missing any of these
+ * fields are flagged for the data-quality review queue.
+ */
+export const REQUIRED_RECORD_FIELDS: Record<string, string[]> = {
+  vaccination: ['name', 'dateAdministered', 'batchNumber'],
+  labResult: ['testName', 'result', 'referenceRange'],
+  surgery: ['procedure', 'date'],
+  allergy: ['allergen'],
+  medication: ['name', 'dosage'],
+};
+
+export type MedicalRecordType = keyof typeof REQUIRED_RECORD_FIELDS;
+
+export interface DataQualityFlag {
+  recordType: MedicalRecordType;
+  recordId?: string;
+  petId?: string;
+  missingFields: string[];
+}
+
+function isMissing(value: unknown): boolean {
+  return value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
+}
+
+/**
+ * Returns the list of required fields that are missing from a record.
+ * An empty array means the record is complete.
+ */
+export function getMissingRequiredFields(
+  recordType: MedicalRecordType,
+  record: Record<string, unknown>
+): string[] {
+  const required = REQUIRED_RECORD_FIELDS[recordType] || [];
+  return required.filter((field) => isMissing(record[field]));
+}
+
+/**
+ * Flags a record for the data-quality queue when required fields are missing.
+ * Returns null when the record is complete.
+ */
+export function flagIncompleteRecord(
+  recordType: MedicalRecordType,
+  record: Record<string, unknown>,
+  meta: { recordId?: string; petId?: string } = {}
+): DataQualityFlag | null {
+  const missingFields = getMissingRequiredFields(recordType, record);
+  if (missingFields.length === 0) return null;
+  return {
+    recordType,
+    recordId: meta.recordId,
+    petId: meta.petId,
+    missingFields,
+  };
+}
+
+/**
+ * Scans a full medical-records payload and returns data-quality flags for
+ * every incomplete record, suitable for populating the review queue.
+ */
+export function collectDataQualityFlags(data: MedicalRecordsExportData): DataQualityFlag[] {
+  const flags: DataQualityFlag[] = [];
+  const scan = (recordType: MedicalRecordType, rows: Array<Record<string, unknown>> | undefined) => {
+    for (const row of rows || []) {
+      const flag = flagIncompleteRecord(recordType, row, { petId: data.pet.id });
+      if (flag) flags.push(flag);
+    }
+  };
+  scan('vaccination', data.vaccinations as unknown as Array<Record<string, unknown>>);
+  scan('labResult', data.labResults as unknown as Array<Record<string, unknown>>);
+  scan('surgery', data.surgeries as unknown as Array<Record<string, unknown>>);
+  scan('allergy', data.allergies as unknown as Array<Record<string, unknown>>);
+  scan('medication', data.medications as unknown as Array<Record<string, unknown>>);
+  return flags;
+}
 
 function escapeCsvValue(value: unknown): string {
   if (value === null || value === undefined) return '';
