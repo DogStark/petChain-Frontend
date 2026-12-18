@@ -1,80 +1,106 @@
 import { apiClient } from './client';
 
-export type LostPetStatus = 'active' | 'recovered' | 'closed';
-
-export interface LostPetPublicDetails {
-  petId: string;
-  name: string;
-  species: string;
-  breed?: string;
-  color?: string;
-  lastSeenLocation?: string;
-  lastSeenAt?: string;
-  contactInstructions?: string;
-  photoUrl?: string;
-}
-
 export interface LostPetReport {
   id: string;
   petId: string;
-  status: LostPetStatus;
-  publicDetails: LostPetPublicDetails;
+  petName?: string;
+  lastSeenLocation: {
+    latitude: number;
+    longitude: number;
+    address?: string;
+  };
+  lastSeenAt: string;
+  distinguishingFeatures: string;
+  contactName: string;
+  contactPhone: string;
+  contactEmail?: string;
+  alertRadiusKm: number;
+  status: 'active' | 'found' | 'closed';
   createdAt: string;
-  recoveredAt?: string;
+  updatedAt?: string;
+  foundAt?: string;
 }
 
 export interface CreateLostPetReportInput {
   petId: string;
-  publicDetails: LostPetPublicDetails;
+  lastSeenLocation: {
+    latitude: number;
+    longitude: number;
+    address?: string;
+  };
+  lastSeenAt: string;
+  distinguishingFeatures: string;
+  contactName: string;
+  contactPhone: string;
+  contactEmail?: string;
+  alertRadiusKm?: number;
 }
 
-/**
- * Fetch the public details that would be shown for a lost-pet alert.
- * The backend owns consent/authorization decisions; this only surfaces
- * what the owner is allowed to review.
- */
-export async function getLostPetPublicDetails(
-  petId: string,
-): Promise<LostPetPublicDetails> {
-  const { data } = await apiClient.get<LostPetPublicDetails>(
-    `/pets/${encodeURIComponent(petId)}/lost-report/public-details`,
-  );
-  return data;
+export interface LostPetAlertResult {
+  report: LostPetReport;
+  notifiedCount: number;
 }
 
-/**
- * Mark a pet as missing, creating an active lost-pet report.
- */
+export interface LostPetMapLayer {
+  reports: LostPetReport[];
+  radiusKm: number;
+}
+
+const DEFAULT_ALERT_RADIUS_KM = 10;
+
 export async function createLostPetReport(
-  input: CreateLostPetReportInput,
-): Promise<LostPetReport> {
+  input: CreateLostPetReportInput
+): Promise<LostPetAlertResult> {
+  const payload = {
+    ...input,
+    alertRadiusKm: input.alertRadiusKm ?? DEFAULT_ALERT_RADIUS_KM,
+  };
+  const { data } = await apiClient.post<LostPetAlertResult>('/lost-pets/reports', payload);
+  return data;
+}
+
+export async function getLostPetReports(params?: {
+  status?: LostPetReport['status'];
+  petId?: string;
+}): Promise<LostPetReport[]> {
+  const { data } = await apiClient.get<LostPetReport[]>('/lost-pets/reports', { params });
+  return data;
+}
+
+export async function getLostPetReport(reportId: string): Promise<LostPetReport> {
+  const { data } = await apiClient.get<LostPetReport>(`/lost-pets/reports/${reportId}`);
+  return data;
+}
+
+export async function markLostPetAsFound(reportId: string): Promise<LostPetReport> {
   const { data } = await apiClient.post<LostPetReport>(
-    `/pets/${encodeURIComponent(input.petId)}/lost-report`,
-    { publicDetails: input.publicDetails },
+    `/lost-pets/reports/${reportId}/found`
   );
   return data;
 }
 
-/**
- * Fetch the current lost-pet report for a pet, if any.
- */
-export async function getLostPetReport(
-  petId: string,
-): Promise<LostPetReport | null> {
-  const { data } = await apiClient.get<LostPetReport | null>(
-    `/pets/${encodeURIComponent(petId)}/lost-report`,
-  );
+export async function getLostPetMapLayer(params?: {
+  latitude?: number;
+  longitude?: number;
+  radiusKm?: number;
+}): Promise<LostPetMapLayer> {
+  const { data } = await apiClient.get<LostPetMapLayer>('/lost-pets/map-layer', { params });
   return data;
 }
 
-/**
- * Close an active lost-pet alert after the pet has been recovered.
- */
-export async function closeLostPetReport(
-  petId: string,
-): Promise<LostPetReport> {
-  const { data } = await apiClient.post<LostPetReport>(
-    `/pets/${encodeURIComponent(petId)}/lost-report/close`,
+export async function subscribeToLostPetAlerts(input: {
+  latitude: number;
+  longitude: number;
+  radiusKm?: number;
+  pushToken?: string;
+}): Promise<{ subscribed: boolean; radiusKm: number }> {
+  const payload = {
+    ...input,
+    radiusKm: input.radiusKm ?? DEFAULT_ALERT_RADIUS_KM,
+  };
+  const { data } = await apiClient.post<{ subscribed: boolean; radiusKm: number }>(
+    '/lost-pets/alerts/subscribe',
+    payload
   );
   return data;
 }
