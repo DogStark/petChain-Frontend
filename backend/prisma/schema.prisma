@@ -1,0 +1,83 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                    String                 @id @default(cuid())
+  email                 String                 @unique
+  name                  String?
+  phone                 String?
+  passwordHash          String?
+  role                  Role                   @default(USER)
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  notificationPreference NotificationPreference?
+  appointments          Appointment[]
+  smsLogs               SmsLog[]
+}
+
+enum Role {
+  USER
+  ADMIN
+  VET
+}
+
+model NotificationPreference {
+  id                    String   @id @default(cuid())
+  userId                String   @unique
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  inAppEnabled          Boolean  @default(true)
+  emailEnabled          Boolean  @default(true)
+  smsRemindersEnabled   Boolean  @default(false)
+  smsReminderLeadTime   SmsReminderLeadTime @default(ONE_DAY)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+enum SmsReminderLeadTime {
+  ONE_DAY
+  TWO_HOURS
+  THIRTY_MINUTES
+}
+
+model Appointment {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scheduledAt   DateTime
+  status        AppointmentStatus @default(SCHEDULED)
+  reminderSentAt DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+}
+
+model SmsLog {
+  id            String   @id @default(cuid())
+  userId        String?
+  user          User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  to            String
+  body          String
+  status        SmsStatus @default(PENDING)
+  providerId    String?
+  attempts      Int      @default(0)
+  error         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+enum SmsStatus {
+  PENDING
+  SENT
+  FAILED
+}
