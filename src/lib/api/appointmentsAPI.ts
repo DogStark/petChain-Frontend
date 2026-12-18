@@ -98,6 +98,19 @@ export interface CreateAppointmentDto {
   date: string;
   time: string;
   notes?: string;
+  smsReminderOptIn?: boolean;
+  phoneNumber?: string;
+}
+
+export interface SmsReminderOptInPayload {
+  smsReminderOptIn: boolean;
+  phoneNumber?: string;
+}
+
+export interface SmsReminderOptInResponse {
+  smsReminderOptIn: boolean;
+  phoneNumber?: string;
+  confirmationMessage: string;
 }
 
 export type AppointmentRecurrence = 'weekly' | 'monthly';
@@ -149,6 +162,8 @@ export interface CreateAppointmentPayload {
   type: 'VACCINATION' | 'CHECKUP' | 'EMERGENCY' | 'GROOMING' | 'OTHER';
   reason?: string;
   notes?: string;
+  smsReminderOptIn?: boolean;
+  phoneNumber?: string;
 }
 
 export class AppointmentBookingError extends Error {
@@ -252,6 +267,8 @@ class AppointmentsAPI {
       duration: 30,
       reason: dto.notes,
       notes: dto.notes,
+      smsReminderOptIn: dto.smsReminderOptIn,
+      phoneNumber: dto.smsReminderOptIn ? dto.phoneNumber : undefined,
     };
 
     try {
@@ -264,32 +281,6 @@ class AppointmentsAPI {
 
   async createRecurringAppointments(
     dto: CreateAppointmentDto,
-    recurrence: AppointmentRecurrence,
-    occurrences: number,
-  ): Promise<Appointment[]> {
-    const dates = getRecurringAppointmentDates(dto.date, recurrence, occurrences);
-    return Promise.all(
-      dates.map((date) => this.createAppointment({ ...dto, date })),
-    );
-  }
+    recurrenc
 
-  async getWaitlist(): Promise<Array<{ id: string; petName: string; type: string; joinedAt: string }>> {
-    const response = await this.api.get('/waitlist');
-    return response.data;
-  }
-
-  async addToWaitlist(petId: string, type: string): Promise<void> {
-    await this.api.post('/waitlist', { petId, type });
-  }
-
-  async removeFromWaitlist(entryId: string): Promise<void> {
-    await this.api.delete(`/waitlist/${entryId}`);
-  }
-
-  async scheduleFromWaitlist(entryId: string): Promise<void> {
-    await this.api.patch(`/waitlist/${entryId}/schedule`);
-  }
-}
-
-export const appointmentsAPI = new AppointmentsAPI();
-export { isAxiosError };
+/* … truncated 912 chars — edit only what you need near the top … */
