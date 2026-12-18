@@ -22,6 +22,7 @@ import {
   PWAInstallGate,
   PWAUpdateBanner,
 } from "@/components/PWAInstallPrompt";
+import OfflineIndicator from "@/components/OfflineIndicator";
 import RouteMetadata from "@/components/RouteMetadata";
 import AccessibilityAnnouncer from "@/components/Accessibility/AccessibilityAnnouncer";
 import KeyboardShortcutsHelp from "@/components/KeyboardShortcutsHelp";
@@ -225,40 +226,10 @@ export default function App({ Component, pageProps }: AppPropsWithLayout) {
           <NotificationProvider>
             <RouteErrorBoundaryWithRouter>
               <PWAManager />
+              <OfflineIndicator />
               {/* Custom high-performance route transition feedback */}
               <RouteProgressBar />
               {/* Global toast queue */}
-              <ToastContainer />
-              {/* Slide-in notification center */}
-              <NotificationCenter />
-              {/* Live-region announcements for assistive technology */}
-              <AccessibilityAnnouncer />
-              <KeyboardShortcutsHelp />
-              {getLayout(<Component {...pageProps} />)}
-              {/* Mobile-only bottom navigation */}
-              <BottomNav />
-              <RouteMetadata pathname={router.pathname} asPath={router.asPath} />
-            </RouteErrorBoundaryWithRouter>
-          </NotificationProvider>
-        </DataModeProvider>
-      </ThemeProvider>
-    </AuthProvider>
-    </I18nProvider>
-  );
-}
+    
 
-/** Report Core Web Vitals from Next.js built-in collection */
-export function reportWebVitals(metric: NextWebVitalsMetric) {
-  const m = {
-    name: metric.name,
-    value: metric.value,
-    rating: getRating(metric.value, metric.name),
-    delta: metric.delta ?? metric.value,
-    id: metric.id,
-    navigationType: metric.navigationType ?? "navigate",
-  };
-
-  const report = buildReport(m);
-  sendToAnalytics(report);
-  sendToGoogleAnalytics(report);
-}
+/* … truncated 1122 chars — edit only what you need near the top … */
