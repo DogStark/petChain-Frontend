@@ -15,6 +15,98 @@ const TYPE_INDEX_MAP: Record<NearbyType, string> = {
   service: 'emergency_services',
 };
 
+const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+type DayKey = (typeof DAY_KEYS)[number];
+
+interface DayHours {
+  open?: string | null;
+  close?: string | null;
+  closed?: boolean;
+}
+
+type OperatingHours = Partial<Record<DayKey, DayHours>>;
+
+interface OpenStatus {
+  isOpen: boolean;
+  status: 'open' | 'closed';
+  nextOpen: string | null;
+}
+
+function parseTimeToMinutes(value?: string | null): number | null {
+  if (!value) return null;
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10);
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
+  return hours * 60 + minutes;
+}
+
+function formatMinutes(totalMinutes: number): string {
+  const normalized = ((totalMinutes % 1440) + 1440) % 1440;
+  const hours = Math.floor(normalized / 60);
+  const minutes = normalized % 60;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
+function isHoliday(date: Date, holidays?: string[]): boolean {
+  if (!holidays || holidays.length === 0) return false;
+  const iso = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+    date.getDate(),
+  ).padStart(2, '0')}`;
+  return holidays.includes(iso);
+}
+
+function computeOpenStatus(
+  operatingHours?: OperatingHours,
+  holidays?: string[],
+  now: Date = new Date(),
+): OpenStatus {
+  if (!operatingHours) {
+    return { isOpen: false, status: 'closed', nextOpen: null };
+  }
+
+  const todayKey = DAY_KEYS[now.getDay()];
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  if (!isHoliday(now, holidays)) {
+    const today = operatingHours[todayKey];
+    if (today && !today.closed) {
+      const openMin = parseTimeToMinutes(today.open);
+      const closeMin = parseTimeToMinutes(today.close);
+      if (openMin !== null && closeMin !== null && nowMinutes >= openMin && nowMinutes < closeMin) {
+        return { isOpen: true, status: 'open', nextOpen: null };
+      }
+    }
+  }
+
+  // Find next open time within the next 7 days
+  for (let offset = 0; offset < 7; offset++) {
+    const candidate = new Date(now);
+    candidate.setDate(now.getDate() + offset);
+    if (isHoliday(candidate, holidays)) continue;
+    const dayKey = DAY_KEYS[candidate.getDay()];
+    const day = operatingHours[dayKey];
+    if (!day || day.closed) continue;
+    const openMin = parseTimeToMinutes(day.open);
+    const closeMin = parseTimeToMinutes(day.close);
+    if (openMin === null || closeMin === null) continue;
+    if (offset === 0 && nowMinutes >= closeMin) continue;
+    if (offset === 0 && nowMinutes >= openMin && nowMinutes < closeMin) {
+      return { isOpen: true, status: 'open', nextOpen: null };
+    }
+    const nextOpenDate = new Date(candidate);
+    nextOpenDate.setHours(Math.floor(openMin / 60), openMin % 60, 0, 0);
+    return {
+      isOpen: false,
+      status: 'closed',
+      nextOpen: nextOpenDate.toISOString(),
+    };
+  }
+
+  return { isOpen: false, status: 'closed', nextOpen: null };
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
 
@@ -102,11 +194,25 @@ export async function GET(request: Request) {
         ? response.hits.total.value
         : (response.hits?.total ?? 0);
 
-    const results = hits.map((h: any) => ({
-      id: h._id,
-      distance: h.sort?.[0] ?? null,
-      ...h._source,
-    }));
+    const now = new Date();
+
+    const results = hits.map((h: any) => {
+      const source = h._source ?? {};
+      const operatingHours: OperatingHours | undefined =
+        source.operatingHours ?? source.operating_hours;
+      const holidays: string[] | undefined = source.holidays ?? source.holidayDates;
+      const openStatus = computeOpenStatus(operatingHours, holidays, now);
+      return {
+        id: h._id,
+        distance: h.sort?.[0] ?? null,
+        ...source,
+        operatingHours: operatingHours ?? null,
+        holidays: holidays ?? [],
+        isOpen: openStatus.isOpen,
+        openStatus: openStatus.status,
+        nextOpen: openStatus.nextOpen,
+      };
+    });
 
     return NextResponse.json({
       lat,
