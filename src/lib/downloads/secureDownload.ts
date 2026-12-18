@@ -47,7 +47,8 @@ export type DownloadResourceType =
   | 'lab-result'
   | 'surgery-report'
   | 'pet-export'
-  | 'dental-record';
+  | 'dental-record'
+  | 'activity-log-pdf';
 
 export interface DownloadRequest {
   /** ID of the resource to download. */
@@ -133,6 +134,159 @@ export interface DownloadHttpClient {
     userId: string,
     signal?: AbortSignal
   ): Promise<{ ownerId: string }>;
+}
+
+// ─── Activity log PDF export ──────────────────────────────────────────────────
+
+/** A single activity log entry rendered into the exported PDF. */
+export interface ActivityLogExportEntry {
+  /** ISO timestamp of the activity. */
+  timestamp: string;
+  /** Short action label, e.g. "Login" or "Record updated". */
+  action: string;
+  /** Optional human-readable detail for the entry. */
+  detail?: string;
+}
+
+/** Inclusive date range applied to an activity log export. */
+export interface ActivityLogDateRange {
+  /** ISO date (YYYY-MM-DD) lower bound, inclusive. */
+  from?: string;
+  /** ISO date (YYYY-MM-DD) upper bound, inclusive. */
+  to?: string;
+}
+
+/** Options for generating an activity log PDF. */
+export interface ActivityLogPdfOptions {
+  /** Entries to include — callers pass the currently visible/filtered entries. */
+  entries: ActivityLogExportEntry[];
+  /** Date range filter applied to the export. */
+  dateRange?: ActivityLogDateRange;
+  /** Optional display name for the account owner. */
+  ownerName?: string;
+  /** Suggested filename; defaults to `activity-log-<date>.pdf`. */
+  filename?: string;
+}
+
+/**
+ * Filter activity log entries by an inclusive date range.
+ * Entries without a parseable timestamp are excluded when a range is set.
+ */
+export function filterActivityLogByDateRange(
+  entries: ActivityLogExportEntry[],
+  dateRange?: ActivityLogDateRange
+): ActivityLogExportEntry[] {
+  if (!dateRange || (!dateRange.from && !dateRange.to)) {
+    return entries;
+  }
+
+  const fromMs = dateRange.from ? new Date(`${dateRange.from}T00:00:00`).getTime() : -Infinity;
+  const toMs = dateRange.to ? new Date(`${dateRange.to}T23:59:59.999`).getTime() : Infinity;
+
+  return entries.filter((entry) => {
+    const ts = new Date(entry.timestamp).getTime();
+    if (Number.isNaN(ts)) return false;
+    return ts >= fromMs && ts <= toMs;
+  });
+}
+
+/** Escape text for safe inclusion in a PDF string literal. */
+function escapePdfText(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+}
+
+/**
+ * Build a minimal, valid PDF document containing the given activity log
+ * entries.  Uses the built-in Helvetica font so no external assets are needed.
+ */
+export function buildActivityLogPdf(options: ActivityLogPdfOptions): Blob {
+  const { entries, dateRange, ownerName } = options;
+  const filtered = filterActivityLogByDateRange(entries, dateRange);
+
+  const lines: string[] = [];
+  lines.push('Activity Log Export');
+  if (ownerName) lines.push(`Account: ${ownerName}`);
+  if (dateRange?.from || dateRange?.to) {
+    lines.push(
+      `Date range: ${dateRange.from ?? 'start'} to ${dateRange.to ?? 'present'}`
+    );
+  }
+  lines.push(`Generated: ${new Date().toISOString()}`);
+  lines.push('');
+
+  if (filtered.length === 0) {
+    lines.push('No activity log entries in the selected range.');
+  } else {
+    for (const entry of filtered) {
+      const detail = entry.detail ? ` — ${entry.detail}` : '';
+      lines.push(`${entry.timestamp}  ${entry.action}${detail}`);
+    }
+  }
+
+  const contentLines = lines.map(
+    (line, index) =>
+      `BT /F1 ${index === 0 ? 16 : 10} Tf 40 ${780 - index * 16} Td (${escapePdfText(line)}) Tj ET`
+  );
+  const content = contentLines.join('\n');
+
+  const objects: string[] = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+  ];
+
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  objects.forEach((obj, i) => {
+    offsets.push(pdf.length);
+    pdf += `${i + 1} 0 obj\n${obj}\nendobj\n`;
+  });
+
+  const xrefOffset = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  offsets.forEach((offset) => {
+    pdf += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  });
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+
+  return new Blob([pdf], { type: 'application/pdf' });
+}
+
+/**
+ * Trigger a browser download for an in-memory blob, revoking the object URL
+ * once the download has been handed off.  Returns the suggested filename.
+ */
+export function triggerBlobDownload(blob: Blob, filename: string): string {
+  const url = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.rel = 'noopener';
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+  } finally {
+    // Defer revocation so the browser has a chance to start the download.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return filename;
+}
+
+/**
+ * Generate and download an activity log PDF for the current user.
+ * Applies the supplied date range filter and includes all provided entries.
+ */
+export function exportActivityLogToPdf(options: ActivityLogPdfOptions): DownloadSuccess {
+  const blob = buildActivityLogPdf(options);
+  const filename =
+    options.filename ??
+    `activity-log-${new Date().toISOString().slice(0, 10)}.pdf`;
+  triggerBlobDownload(blob, filename);
+  return { ok: true, filename, byteSize: blob.size };
 }
 
 // ─── Token expiry helpers ──────────────────────────────────────────────────────
