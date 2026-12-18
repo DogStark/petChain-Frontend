@@ -9,6 +9,17 @@ export enum SurgeryStatus {
   CANCELLED = 'cancelled',
 }
 
+export interface SurgeryChecklistItem {
+  id: string;
+  label: string;
+  completed: boolean;
+}
+
+export interface SurgeryChecklist {
+  preOp: SurgeryChecklistItem[];
+  postOp: SurgeryChecklistItem[];
+}
+
 export interface Surgery {
   id: string;
   petId: string;
@@ -29,6 +40,7 @@ export interface Surgery {
     expectedDays?: number;
     milestones?: Array<{ date: string; description: string; completed: boolean }>;
   };
+  checklist?: SurgeryChecklist;
   photos?: string[];
   createdAt: string;
   updatedAt: string;
@@ -53,6 +65,7 @@ export interface CreateSurgeryDto {
     expectedDays?: number;
     milestones?: Array<{ date: string; description: string; completed: boolean }>;
   };
+  checklist?: SurgeryChecklist;
 }
 
 class SurgeryAPI {
@@ -123,6 +136,11 @@ class SurgeryAPI {
     const response = await this.api.patch(`/${id}`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
+    return response.data;
+  }
+
+  async updateChecklist(id: string, checklist: SurgeryChecklist): Promise<Surgery> {
+    const response = await this.api.patch(`/${id}/checklist`, { checklist });
     return response.data;
   }
 
