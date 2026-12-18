@@ -19,6 +19,7 @@ backend/
 │   └── api/search/              # Autocomplete and nearby search API endpoints
 ├── docs/                        # In-depth system documentation
 │   ├── MIGRATION_SYSTEM.md      # Database migration system documentation
+│   ├── ZKP.md                   # Zero-knowledge proof generation & verification flow
 │   ├── disaster-recovery-...md  # Disaster recovery architecture & plans
 │   └── disaster-recovery-...md  # Step-by-step recovery runbook
 ├── lib/                         # Shared libraries (e.g., Elasticsearch client configuration)
@@ -130,6 +131,18 @@ npm run seed:breeds
 
 ---
 
+## 🔐 Zero-Knowledge Proofs (ZKP)
+
+PetChain uses zero-knowledge proofs to let users prove facts about their pets (e.g., vaccination status, ownership, age eligibility) without revealing the underlying private data on-chain. The full scheme — circuit, prover, verifier, protected data fields, and the client → backend → Stellar sequence diagram — is documented in [docs/ZKP.md](file:///c:/Users/USER/Documents/Codes/Stellar/petchain_frontend/backend/docs/ZKP.md).
+
+### Generate a Proof Locally (Demo)
+```bash
+# Generate and verify a sample proof against the local ZKP circuit
+npm run zkp:demo
+```
+
+---
+
 ## 🔄 Operational & Disaster Recovery Scripts
 
 The backend includes a comprehensive operations suite located in [scripts/](file:///c:/Users/USER/Documents/Codes/Stellar/petchain_frontend/backend/scripts/). For detailed setup, failover architecture, and runbooks, refer to [README-DISASTER-RECOVERY.md](file:///c:/Users/USER/Documents/Codes/Stellar/petchain_frontend/backend/README-DISASTER-RECOVERY.md).
@@ -148,30 +161,4 @@ The backend includes a comprehensive operations suite located in [scripts/](file
 ### Deployment & Recovery
 - [disaster-recovery.sh](file:///c:/Users/USER/Documents/Codes/Stellar/petchain_frontend/backend/scripts/disaster-recovery.sh): Core script to reconstruct the backend service, databases, and configuration from backup archives.
 - [recovery-testing.sh](file:///c:/Users/USER/Documents/Codes/Stellar/petchain_frontend/backend/scripts/recovery-testing.sh): Automates simulated drills of recovery procedures and failover scenarios.
-- [migration-deploy.sh](file:///c:/Users/USER/Documents/Codes/Stellar/petchain_frontend/backend/scripts/migration-deploy.sh): Deploys migrations safely within a production CI/CD pipeline.
-
----
-
-## 🧪 Testing
-
-Testing configurations and scripts are defined in [package.json](file:///c:/Users/USER/Documents/Codes/Stellar/petchain_frontend/backend/package.json):
-
-```bash
-# Run unit tests
-npm run test
-
-# Run tests in watch mode
-npm run test:watch
-
-# Generate test coverage reports
-npm run test:cov
-
-# Run end-to-end (e2e) tests
-npm run test:e2e
-```
-
----
-
-## 📜 License & Compliance
-
-This application is UNLICENSED / proprietary to PetChain. Security standards, GDPR conformity, and logging structures must be preserved. Review the [SECURITY.md](file:///c:/Users/USER/Documents/Codes/Stellar/petchain_frontend/SECURITY.md) at the project root for further compliance details.
+- [migration-deploy.sh](file:///c:/Users/USER/Documents/Codes/Stellar/petchain_frontend/backend/scripts/migration-deploy.sh): Dep
