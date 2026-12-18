@@ -281,6 +281,32 @@ services:
       - postgres-primary
       - redis-master
 
+  # Disaster recovery test runner (issue #1535)
+  dr-test:
+    image: docker:24-cli
+    container_name: petchain_dr_test
+    profiles:
+      - dr-test
+    environment:
+      COMPOSE_FILE: /workspace/docker-compose.ha.yml
+      PRIMARY_CONTAINER: petchain_postgres_primary
+      STANDBY_CONTAINER: petchain_postgres_standby
+      PG_USER: postgres
+      PG_DB: petchain_db
+      PG_PASSWORD: ${POSTGRES_PASSWORD}
+      LOG_DIR: /workspace/logs/dr-test
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./scripts/dr-test.sh:/workspace/scripts/dr-test.sh:ro
+      - ./logs/dr-test:/workspace/logs/dr-test
+    working_dir: /workspace
+    entrypoint: ['/bin/sh', '/workspace/scripts/dr-test.sh']
+    networks:
+      - petchain_network
+    depends_on:
+      - postgres-primary
+      - postgres-standby
+
 volumes:
   postgres_primary_data:
   postgres_standby_data:

@@ -113,6 +113,24 @@ export interface SmsReminderOptInResponse {
   confirmationMessage: string;
 }
 
+export interface MultiPetAvailabilityRequest {
+  petIds: string[];
+  vetClinicId: string;
+  scheduledDate: string;
+  duration: 30;
+}
+
+export interface MultiPetAvailabilityResult {
+  available: boolean;
+  unavailablePetIds: string[];
+  availableSlots: string[];
+}
+
+export interface MultiPetBookingResult {
+  appointments: Appointment[];
+  petIds: string[];
+}
+
 export type AppointmentRecurrence = 'weekly' | 'monthly';
 
 export function getRecurringAppointmentDates(
@@ -164,6 +182,16 @@ export interface CreateAppointmentPayload {
   notes?: string;
   smsReminderOptIn?: boolean;
   phoneNumber?: string;
+}
+
+export interface CreateMultiPetAppointmentPayload {
+  petIds: string[];
+  vetClinicId: string;
+  scheduledDate: string;
+  duration: 30;
+  type: 'VACCINATION' | 'CHECKUP' | 'EMERGENCY' | 'GROOMING' | 'OTHER';
+  reason?: string;
+  notes?: string;
 }
 
 export class AppointmentBookingError extends Error {
@@ -279,8 +307,77 @@ class AppointmentsAPI {
     }
   }
 
+  async checkMultiPetAvailability(
+    request: MultiPetAvailabilityRequest,
+  ): Promise<MultiPetAvailabilityResult> {
+    try {
+      const response = await this.api.post<MultiPetAvailabilityResult>(
+        '/availability/multi-pet',
+        request,
+      );
+      const data = response.data;
+      return {
+        available: Boolean(data?.available),
+        unavailablePetIds: Array.isArray(data?.unavailablePetIds)
+          ? data.unavailablePetIds.filter((id): id is string => typeof id === 'string')
+          : [],
+        availableSlots: Array.isArray(data?.availableSlots)
+          ? data.availableSlots.filter((slot): slot is string =>
+              typeof slot === 'string' && /^\d{2}:\d{2}$/.test(slot),
+            )
+          : [],
+      };
+    } catch (error: unknown) {
+      throw normalizeBookingError(error);
+    }
+  }
+
+  async createMultiPetAppointments(
+    dto: CreateAppointmentDto,
+    petIds: string[],
+  ): Promise<MultiPetBookingResult> {
+    const uniquePetIds = Array.from(new Set(petIds.filter(Boolean)));
+    if (uniquePetIds.length === 0) {
+      throw new AppointmentBookingError(400, 'NO_PETS_SELECTED');
+    }
+
+    const payload: CreateMultiPetAppointmentPayload = {
+      petIds: uniquePetIds,
+      vetClinicId: dto.vetId,
+      type: CREATE_TYPE_MAP[dto.appointmentType],
+      scheduledDate: `${dto.date}T${dto.time}:00.000`,
+      duration: 30,
+      reason: dto.notes,
+      notes: dto.notes,
+    };
+
+    try {
+      const response = await this.api.post<BackendAppointment[]>('/multi-pet', payload);
+      const items = Array.isArray(response.data) ? response.data : [];
+      return {
+        appointments: items.map((item) => mapAppointment(item).appointment),
+        petIds: uniquePetIds,
+      };
+    } catch (error: unknown) {
+      throw normalizeBookingError(error);
+    }
+  }
+
   async createRecurringAppointments(
     dto: CreateAppointmentDto,
-    recurrenc
+    recurrence: AppointmentRecurrence,
+    occurrences: number,
+  ): Promise<Appointment[]> {
+    const dates = getRecurringAppointmentDates(dto.date, recurrence, occurrences);
+    const created: Appointment[] = [];
 
-/* … truncated 912 chars — edit only what you need near the top … */
+    for (const date of dates) {
+      created.push(await this.createAppointment({ ...dto, date }));
+    }
+
+    return created;
+  }
+}
+
+export const appointmentsAPI = new AppointmentsAPI();
+export default appointmentsAPI;

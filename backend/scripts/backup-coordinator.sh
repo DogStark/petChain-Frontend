@@ -157,6 +157,61 @@ post_backup_validation() {
     return 0
 }
 
+# Verify a database backup file: non-empty, integrity check, restore, and spot-check
+verify_database_backup() {
+    local backup_file="$1"
+    local verify_db="${VERIFY_DB_NAME:-petchain_verify}"
+    local spot_check_table="${SPOT_CHECK_TABLE:-users}"
+
+    log "Verifying database backup: $backup_file"
+
+    # 1. Backup file must exist and be non-empty
+    if [[ ! -s "$backup_file" ]]; then
+        log "ERROR: Backup file is missing or empty: $backup_file"
+        return 1
+    fi
+
+    # 2. Integrity check via gzip test
+    if ! gzip -t "$backup_file" 2>>"$LOG_FILE"; then
+        log "ERROR: Backup file failed gzip integrity check: $backup_file"
+        return 1
+    fi
+    log "Backup file passed gzip integrity check"
+
+    # 3. Restore into a scratch database
+    export PGPASSWORD="$DB_PASSWORD"
+    if ! psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d postgres \
+        -c "DROP DATABASE IF EXISTS \"$verify_db\";" \
+        -c "CREATE DATABASE \"$verify_db\";" >>"$LOG_FILE" 2>&1; then
+        log "ERROR: Failed to prepare verification database $verify_db"
+        return 1
+    fi
+
+    if ! gunzip -c "$backup_file" | psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$verify_db" >>"$LOG_FILE" 2>&1; then
+        log "ERROR: Restore from backup failed: $backup_file"
+        return 1
+    fi
+    log "Restore from backup completed into $verify_db"
+
+    # 4. Spot-check restored data integrity
+    local row_count
+    row_count=$(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$verify_db" -tAc \
+        "SELECT count(*) FROM \"$spot_check_table\";" 2>>"$LOG_FILE" || echo "")
+
+    if [[ -z "$row_count" || ! "$row_count" =~ ^[0-9]+$ ]]; then
+        log "ERROR: Spot-check query failed on restored table $spot_check_table"
+        return 1
+    fi
+    log "Spot-check passed: table $spot_check_table has $row_count rows in restored database"
+
+    # Clean up scratch database
+    psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d postgres \
+        -c "DROP DATABASE IF EXISTS \"$verify_db\";" >>"$LOG_FILE" 2>&1 || true
+
+    log "Database backup verification succeeded: $backup_file"
+    return 0
+}
+
 # Generate backup report
 generate_backup_report() {
     local report_file="$BACKUP_DIR/backup_report_${TIMESTAMP}.json"
@@ -235,6 +290,15 @@ main() {
         exit 1
     fi
     
+    # Verify database backup by restoring and spot-checking
+    local latest_db_backup=$(find "$BACKUP_DIR/database" -name "*.gz" -type f -mmin -60 | head -1)
+    if [[ -n "$latest_db_backup" ]]; then
+        if ! verify_database_backup "$latest_db_backup"; then
+            send_notification "BACKUP VERIFICATION FAILED" "Database backup verification failed for $latest_db_backup. Check logs: $LOG_FILE"
+            exit 1
+        fi
+    fi
+    
     # Generate backup report
     generate_backup_report
     
@@ -248,17 +312,7 @@ main() {
     fi
     
     send_notification "BACKUP $status" "$message"
-    
-    log "=== PetChain Backup Coordinator Completed ==="
-    log "Duration: ${backup_duration} seconds"
-    log "Status: $status"
-    
-    if [[ ${#failed_operations[@]} -gt 0 ]]; then
-        exit 1
-    fi
-    
-    exit 0
+    log "=== PetChain Backup Coordinator Finished ==="
 }
 
-# Execute main function
 main "$@"

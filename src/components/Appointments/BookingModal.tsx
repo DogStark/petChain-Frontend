@@ -73,6 +73,8 @@ const TIME_OPTIONS = [
   { value: '15:00', label: '03:00 PM' },
 ];
 
+const NOTES_MAX_LENGTH = 500;
+
 export default function BookingModal({
   onClose,
   initialClinicId,
@@ -85,7 +87,7 @@ export default function BookingModal({
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const lastFocusedElementRef = useRef<HTMLElement | null>(null);
   const [formData, setFormData] = useState({
-    petId: '',
+    petIds: [] as string[],
     vetId: initialClinicId ?? '',
     appointmentType: (initialAppointmentType ?? 'Checkup') as AppointmentType,
     date: '',
@@ -99,11 +101,13 @@ export default function BookingModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<unknown | null>(null);
   const [conflictSlots, setConflictSlots] = useState<string[]>([]);
-  const [petConflict, setPetConflict] = useState<UpcomingAppointmentView | null>(null);
+  const [petConflicts, setPetConflicts] = useState<UpcomingAppointmentView[]>([]);
   const [overrideConflict, setOverrideConflict] = useState(false);
   const [upcomingAppointments, setUpcomingAppointments] = useState<UpcomingAppointmentView[]>([]);
   const [recurrence, setRecurrence] = useState<'none' | AppointmentRecurrence>('none');
   const [occurrences, setOccurrences] = useState(4);
+  const [availabilityByPet, setAvailabilityByPet] = useState<Record<string, boolean>>({});
+  const [isCheckingAvailability, setIsCheckingAvailability] = useState(false);
 
   // Keep the phone number in sync if the profile value arrives after mount.
   useEffect(() => {
@@ -131,9 +135,18 @@ export default function BookingModal({
     return options.sort((a, b) => a.value.localeCompare(b.value));
   }, [conflictSlots, formData.time]);
 
+  const togglePet = useCallback((petId: string) => {
+    setFormData((prev) => {
+      const selected = prev.petIds.includes(petId)
+        ? prev.petIds.filter((id) => id !== petId)
+        : [...prev.petIds, petId];
+      return { ...prev, petIds: selected };
+    });
+  }, []);
+
   const validate = useCallback(() => {
     const next: Record<string, string> = {};
-    if (!formData.petId) next.petId = 'Please select a pet';
+    if (formData.petIds.length === 0) next.petIds = 'Please select at least one pet';
     // Only require vet selection when no clinic is pre-selected from a clinic profile
     if (!initialClinicId && !formData.vetId) next.vetId = 'Please select a vet';
     if (!formData.date) {
@@ -145,13 +158,22 @@ export default function BookingModal({
     if (smsOptIn && !phoneNumber.trim()) {
       next.phoneNumber = 'Please enter a phone number for SMS reminders';
     }
+    if (formData.notes.length > NOTES_MAX_LENGTH) {
+      next.notes = `Notes must be ${NOTES_MAX_LENGTH} characters or fewer`;
+    }
+    }
     const orderingErrors = validateDateOrdering({
       appointmentDate: formData.date,
     });
     Object.assign(next, orderingErrors);
     setErrors(next);
     return Object.keys(next).length === 0;
-  }, [formData.petId, formData.vetId, formData.date, initialClinicId, smsOptIn, phoneNumber]);
+    if (smsOptIn && !phoneNumber.trim()) {
+      next.phoneNumber = 'Please enter a phone number for SMS reminders';
+    }
+    if (formData.notes.length > NOTES_MAX_LENGTH) {
+      next.notes = `Notes must be ${NOTES_MAX_LENGTH} characters or fewer`;
+    }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -160,7 +182,7 @@ export default function BookingModal({
       trigger('error');
       return;
     }
-    if (petConflict && !overrideConflict) {
+    if (petConflicts.length > 0 && !overrideConflict) {
       trigger('error');
       return;
     }
@@ -168,11 +190,11 @@ export default function BookingModal({
     setSubmitError(null);
     try {
       const booking = {
-        petId: formData.petId,
+        petIds: formData.petIds,
         vetId: formData.vetId,
         appointmentType: formData.appointmentType,
         time: formData.time,
-        notes: formData.notes || undefined,
+        notes: formData.notes.trim() || undefined,
         smsReminderOptIn: smsOptIn,
         phoneNumber: smsOptIn ? phoneNumber.trim() : undefined,
       };
@@ -185,9 +207,12 @@ export default function BookingModal({
           occurrences,
         );
       }
+      const petCount = formData.petIds.length;
       const confirmationMessage =
         recurrence === 'none'
-          ? 'Appointment booked successfully.'
+          ? petCount > 1
+            ? `Appointment booked successfully for ${petCount} pets.`
+            : 'Appointment booked successfully.'
           : `${occurrences} appointments booked successfully.`;
       const smsNote = smsOptIn
         ? ' You will receive SMS reminders at ' + phoneNumber.trim() + '.'
@@ -231,23 +256,34 @@ export default function BookingModal({
     appointmentsAPI.getUpcomingAppointments().then(setUpcomingAppointments).catch(() => {});
   }, []);
 
-  // Detect pet-level appointment conflict whenever pet, date, or time changes
+  // Detect pet-level appointment conflicts for all selected pets whenever pets, date, or time change
   useEffect(() => {
-    const { petId, date, time } = formData;
-    if (!petId || !date || !time) {
-      setPetConflict(null);
+    const { petIds, date, time } = formData;
+    if (petIds.length === 0 || !date || !time) {
+      setPetConflicts([]);
       return;
     }
     const selectedStart = new Date(`${date}T${time}:00`);
     const selectedEnd = new Date(selectedStart.getTime() + 30 * 60 * 1000);
-    const conflict = upcomingAppointments.find((entry) => {
-      if (entry.appointment.petId !== petId) return false;
+    const conflicts = upcomingAppointments.filter((entry) => {
+      if (!petIds.includes(entry.appointment.petId)) return false;
       const apptStart = new Date(entry.appointment.scheduledAt);
       const apptEnd = new Date(apptStart.getTime() + (entry.appointment.duration ?? 30) * 60 * 1000);
       return selectedStart < apptEnd && selectedEnd > apptStart;
     });
     setPetConflict(conflict ?? null);
-  }, [formData, upcomingAppointments]);
+  }, [formData.petId, formData.date, formData.time, upcomingAppointments]);
+
+  const handleNotesChange = (value: string) => {
+    const nextValue = value.slice(0, NOTES_MAX_LENGTH);
+    setFormData((prev) => ({ ...prev, notes: nextValue }));
+    if (errors.notes) {
+      setErrors((prev) => {
+        const { notes: _removed, ...rest } = prev;
+        return rest;
+      });
+    }
+  };
 
   return (
     <div
@@ -265,6 +301,7 @@ export default function BookingModal({
           <button
             type="button"
             onClick={onClose}
+            className="rounded p-1 text-gray-500 hover:bg-gray-100"
             aria-label="Close booking modal"
             className="rounded p-1 text-gray-500 hover:bg-gray-100"
           >
@@ -282,55 +319,116 @@ export default function BookingModal({
           </div>
         )}
 
+        {initialClinicName && (
+          <p className="mb-4 text-sm text-gray-600">Clinic: {initialClinicName}</p>
+        )}
+
         {submitError != null && <ApiErrorAlert error={submitError} />}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <TouchSelect
-            label="Pet"
-            value={formData.petId}
-            options={PET_OPTIONS}
-            error={errors.petId}
-            onChange={(value) => setFormData((prev) => ({ ...prev, petId: value }))}
-          />
+          <div>
+            <label htmlFor="booking-pet" className="mb-1 block text-sm font-medium text-gray-700">
+              Pet
+            </label>
+            <TouchSelect
+              id="booking-pet"
+              value={formData.petId}
+              onChange={(value) => setFormData((prev) => ({ ...prev, petId: value }))}
+              options={PET_OPTIONS}
+              aria-invalid={Boolean(errors.petId)}
+            />
+            {errors.petId && <p className="mt-1 text-sm text-red-600">{errors.petId}</p>}
+          </div>
 
           {!initialClinicId && (
-            <TouchSelect
-              label="Vet"
-              value={formData.vetId}
-              options={VET_OPTIONS}
-              error={errors.vetId}
-              onChange={(value) => setFormData((prev) => ({ ...prev, vetId: value }))}
-            />
+            <div>
+              <label htmlFor="booking-vet" className="mb-1 block text-sm font-medium text-gray-700">
+                Vet
+              </label>
+              <TouchSelect
+                id="booking-vet"
+                value={formData.vetId}
+                onChange={(value) => setFormData((prev) => ({ ...prev, vetId: value }))}
+                options={VET_OPTIONS}
+                aria-invalid={Boolean(errors.vetId)}
+              />
+              {errors.vetId && <p className="mt-1 text-sm text-red-600">{errors.vetId}</p>}
+            </div>
           )}
 
-          <TouchPillGroup
-            label="Appointment Type"
-            value={formData.appointmentType}
-            options={APPOINTMENT_TYPES}
-            onChange={(value) =>
-              setFormData((prev) => ({ ...prev, appointmentType: value as AppointmentType }))
-            }
-          />
+          <div>
+            <span className="mb-1 block text-sm font-medium text-gray-700">Appointment Type</span>
+            <TouchPillGroup
+              value={formData.appointmentType}
+              onChange={(value) =>
+                setFormData((prev) => ({ ...prev, appointmentType: value as AppointmentType }))
+              }
+              options={APPOINTMENT_TYPES.map(({ value, label }) => ({ value, label }))}
+            />
+          </div>
 
-          <TouchDatePicker
-            label="Date"
-            value={formData.date}
-            error={errors.date}
-            onChange={(value) => setFormData((prev) => ({ ...prev, date: value }))}
-          />
+          <div>
+            <label htmlFor="booking-date" className="mb-1 block text-sm font-medium text-gray-700">
+              Date
+            </label>
+            <TouchDatePicker
+              id="booking-date"
+              value={formData.date}
+              onChange={(value) => setFormData((prev) => ({ ...prev, date: value }))}
+              aria-invalid={Boolean(errors.date)}
+            />
+            {errors.date && <p className="mt-1 text-sm text-red-600">{errors.date}</p>}
+          </div>
 
-          <TouchSelect
-            label="Time"
-            value={formData.time}
-            options={dynamicTimeOptions}
-            onChange={(value) => setFormData((prev) => ({ ...prev, time: value }))}
-          />
+          <div>
+            <label htmlFor="booking-time" className="mb-1 block text-sm font-medium text-gray-700">
+              Time
+            </label>
+            <TouchSelect
+              id="booking-time"
+              value={formData.time}
+              onChange={(value) => setFormData((prev) => ({ ...prev, time: value }))}
+              options={dynamicTimeOptions}
+            />
+          </div>
 
-          <TouchTextarea
-            label="Notes"
-            value={formData.notes}
-            onChange={(value) => setFormData((prev) => ({ ...prev, notes: value }))}
-          />
+          <div>
+            <label htmlFor="booking-notes" className="mb-1 block text-sm font-medium text-gray-700">
+              Notes for the vet (optional)
+            </label>
+            <TouchTextarea
+              id="booking-notes"
+              value={formData.notes}
+              onChange={handleNotesChange}
+              maxLength={NOTES_MAX_LENGTH}
+              rows={3}
+              placeholder="e.g. symptoms to mention, questions for the vet"
+              aria-describedby="booking-notes-help"
+              aria-invalid={Boolean(errors.notes)}
+            />
+            <div id="booking-notes-help" className="mt-1 flex justify-between text-xs text-gray-500">
+              <span>Private notes visible to you and your vet.</span>
+              <span aria-live="polite">
+                {formData.notes.length}/{NOTES_MAX_LENGTH}
+              </span>
+            </div>
+            {errors.notes && <p className="mt-1 text-sm text-red-600">{errors.notes}</p>}
+          </div>
+
+          {petConflict && !overrideConflict && (
+            <div className="rounded-lg border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800">
+              <p>
+                This pet already has an appointment around this time. Do you want to book anyway?
+              </p>
+              <button
+                type="button"
+                onClick={() => setOverrideConflict(true)}
+                className="mt-2 rounded bg-yellow-600 px-3 py-1 text-white hover:bg-yellow-700"
+              >
+                Book anyway
+              </button>
+            </div>
+          )}
 
           <fieldset className="rounded-lg border border-gray-200 p-3">
             <legend className="text-sm font-medium text-gray-900">SMS Reminders</legend>
@@ -375,7 +473,10 @@ export default function BookingModal({
             <TouchButton type="button" variant="secondary" onClick={onClose}>
               Cancel
             </TouchButton>
-            <TouchButton type="submit" disabled={isSubmitting}>
+            <TouchButton
+              type="submit"
+              disabled={isSubmitting || isCheckingAvailability || unavailablePets.length > 0}
+            >
               {isSubmitting ? 'Booking…' : 'Book Appointment'}
             </TouchButton>
           </div>

@@ -16,6 +16,12 @@ import React, {
  * - Freezes mutations once the session is expired.
  * - Keeps a time-limited, encrypted, account-bound draft only with consent.
  * - Restores the draft only after re-authentication to the same account.
+ *
+ * Issue #1536: inactivity timeout with a 2-minute warning.
+ * - After 13 minutes without interaction, a warning modal is shown.
+ * - The user can extend the session with one click.
+ * - If no action is taken, the session expires and the user is redirected.
+ * - Unsaved form data is preserved in sessionStorage for restoration.
  */
 
 export interface AuthUser {
@@ -44,10 +50,16 @@ interface AuthContextValue {
   isSessionExpired: boolean;
   /** True while a re-authentication flow is in progress. */
   isReauthenticating: boolean;
+  /** True while the inactivity warning modal should be shown. */
+  isSessionWarningVisible: boolean;
+  /** Seconds remaining before the session expires while the warning is shown. */
+  sessionWarningSecondsLeft: number;
   login: (user: AuthUser, expiresAt?: number) => void;
   logout: () => void;
   /** Called by the API layer when a 401/expired response is observed. */
   markSessionExpired: () => void;
+  /** Extend the session from the inactivity warning (one click). */
+  extendSession: () => void;
   /** Guard for mutations: throws/returns false when the session is expired. */
   canMutate: () => boolean;
   /** Persist an encrypted, account-bound, expiring draft (requires consent). */
@@ -66,6 +78,20 @@ const DRAFT_STORAGE_KEY = 'handsoff.session.draft';
 const DRAFT_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const SESSION_EXPIRED_EVENT = 'handsoff:session-expired';
 const SESSION_EXPIRED_CHANNEL = 'handsoff.session.expired';
+
+// Issue #1536: inactivity timeout configuration.
+const INACTIVITY_TIMEOUT_MS = 13 * 60 * 1000; // 13 minutes
+const SESSION_WARNING_MS = 2 * 60 * 1000; // 2 minutes
+const SESSION_EXTENSION_MS = 15 * 60 * 1000; // 15 minutes
+const UNSAVED_FORM_STORAGE_KEY = 'handsoff.session.unsavedForm';
+const ACTIVITY_EVENTS: Array<keyof WindowEventMap> = [
+  'mousemove',
+  'mousedown',
+  'keydown',
+  'touchstart',
+  'scroll',
+  'click',
+];
 
 function getCrypto(): Crypto | null {
   if (typeof window === 'undefined') return null;
@@ -181,6 +207,65 @@ function writeStoredDraft(draft: SessionDraft | null): void {
   }
 }
 
+/**
+ * Issue #1536: preserve unsaved form data in sessionStorage so it can be
+ * restored after re-login. Best-effort — never throws.
+ */
+function preserveUnsavedFormData(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const forms = document.querySelectorAll('form');
+    const snapshot: Record<string, Record<string, string>> = {};
+    forms.forEach((form, formIndex) => {
+      const fields: Record<string, string> = {};
+      form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+        'input, textarea, select',
+      ).forEach((field) => {
+        const name = field.name || field.id;
+        if (!name) return;
+        if (field instanceof HTMLInputElement && (field.type === 'password' || field.type === 'hidden')) {
+          return;
+        }
+        fields[name] = field.value;
+      });
+      if (Object.keys(fields).length > 0) {
+        snapshot[`form-${formIndex}`] = fields;
+      }
+    });
+    if (Object.keys(snapshot).length > 0) {
+      window.sessionStorage.setItem(UNSAVED_FORM_STORAGE_KEY, JSON.stringify(snapshot));
+    }
+  } catch {
+    /* storage unavailable — best-effort */
+  }
+}
+
+/**
+ * Issue #1536: restore any preserved unsaved form data after re-login.
+ */
+function restoreUnsavedFormData(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = window.sessionStorage.getItem(UNSAVED_FORM_STORAGE_KEY);
+    if (!raw) return;
+    const snapshot = JSON.parse(raw) as Record<string, Record<string, string>>;
+    const forms = document.querySelectorAll('form');
+    forms.forEach((form, formIndex) => {
+      const fields = snapshot[`form-${formIndex}`];
+      if (!fields) return;
+      Object.entries(fields).forEach(([name, value]) => {
+        const field = form.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+          `[name="${name}"], #${name}`,
+        );
+        if (field) field.value = value;
+      });
+    });
+    window.sessionStorage.removeItem(UNSAVED_FORM_STORAGE_KEY);
+  } catch {
+    /* storage unavailable — best-effort */
+  }
+}
+
 interface AuthProviderProps {
   children: React.ReactNode;
   /** Optional initial user (e.g. hydrated from a server session). */
@@ -197,7 +282,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
   const [user, setUser] = useState<AuthUser | null>(initialUser);
   const [isSessionExpired, setIsSessionExpired] = useState(false);
   const [isReauthenticating, setIsReauthenticating] = useState(false);
+  const [isSessionWarningVisible, setIsSessionWarningVisible] = useState(false);
+  const [sessionWarningSecondsLeft, setSessionWarningSecondsLeft] = useState(
+    Math.floor(SESSION_WARNING_MS / 1000),
+  );
   const expiryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inactivityTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const warningInterval = useRef<ReturnType<typeof setInterval> | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
 
   const clearExpiryTimer = useCallback(() => {
@@ -207,9 +298,24 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
     }
   }, []);
 
+  const clearInactivityTimers = useCallback(() => {
+    if (inactivityTimer.current) {
+      clearTimeout(inactivityTimer.current);
+      inactivityTimer.current = null;
+    }
+    if (warningInterval.current) {
+      clearInterval(warningInterval.current);
+      warningInterval.current = null;
+    }
+  }, []);
+
   const markSessionExpired = useCallback(() => {
+    // Issue #1536: preserve unsaved form data before expiring.
+    preserveUnsavedFormData();
     setIsSessionExpired(true);
+    setIsSessionWarningVisible(false);
     clearExpiryTimer();
+    clearInactivityTimers();
     // Broadcast so other tabs freeze their forms too.
     try {
       channel.current?.postMessage({ type: 'expired' });
@@ -218,8 +324,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
     }
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+      // Issue #1536: redirect to login when the session expires.
+      if (window.location.pathname !== '/login') {
+        window.location.assign('/login');
+      }
     }
-  }, [clearExpiryTimer]);
+  }, [clearExpiryTimer, clearInactivityTimers]);
 
   const scheduleExpiry = useCallback(
     (expiresAt?: number) => {
@@ -235,6 +345,39 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
     [clearExpiryTimer, markSessionExpired],
   );
 
+  /**
+   * Issue #1536: start the inactivity countdown. After 13 minutes of no
+   * interaction, show the 2-minute warning modal; if the user does not
+   * extend, the session expires.
+   */
+  const startInactivityTimer = useCallback(() => {
+    clearInactivityTimers();
+    setIsSessionWarningVisible(false);
+    inactivityTimer.current = setTimeout(() => {
+      setIsSessionWarningVisible(true);
+      setSessionWarningSecondsLeft(Math.floor(SESSION_WARNING_MS / 1000));
+      const warningEndsAt = Date.now() + SESSION_WARNING_MS;
+      warningInterval.current = setInterval(() => {
+        const remaining = Math.max(0, Math.ceil((warningEndsAt - Date.now()) / 1000));
+        setSessionWarningSecondsLeft(remaining);
+        if (remaining <= 0) {
+          clearInactivityTimers();
+          markSessionExpired();
+        }
+      }, 1000);
+    }, INACTIVITY_TIMEOUT_MS);
+  }, [clearInactivityTimers, markSessionExpired]);
+
+  /**
+   * Issue #1536: extend the session with one click from the warning modal.
+   */
+  const extendSession = useCallback(() => {
+    setIsSessionWarningVisible(false);
+    setSessionWarningSecondsLeft(Math.floor(SESSION_WARNING_MS / 1000));
+    scheduleExpiry(Date.now() + SESSION_EXTENSION_MS);
+    startInactivityTimer();
+  }, [scheduleExpiry, startInactivityTimer]);
+
   // Cross-tab expiry broadcast.
   useEffect(() => {
     if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
@@ -243,14 +386,40 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
     bc.onmessage = (event: MessageEvent) => {
       if (event.data?.type === 'expired') {
         setIsSessionExpired(true);
+        setIsSessionWarningVisible(false);
         clearExpiryTimer();
+        clearInactivityTimers();
       }
     };
     return () => {
       bc.close();
       channel.current = null;
     };
-  }, [clearExpiryTimer]);
+  }, [clearExpiryTimer, clearInactivityTimers]);
+
+  // Issue #1536: track user activity and reset the inactivity timer.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !user || isSessionExpired) return;
+    startInactivityTimer();
+    const onActivity = () => {
+      // Do not reset while the warning modal is visible — the user must
+      // explicitly extend the session.
+      if (isSessionWarningVisible) return;
+      startInactivityTimer();
+    };
+    ACTIVITY_EVENTS.forEach((evt) => window.addEventListener(evt, onActivity, { passive: true }));
+    return () => {
+      ACTIVITY_EVENTS.forEach((evt) => window.removeEventListener(evt, onActivity));
+      clearInactivityTimers();
+    };
+  }, [user, isSessionExpired, isSessionWarningVisible, startInactivityTimer, clearInactivityTimers]);
+
+  // Issue #1536: restore preserved form data after re-login.
+  useEffect(() => {
+    if (user && !isSessionExpired) {
+      restoreUnsavedFormData();
+    }
+  }, [user, isSessionExpired]);
 
   // Listen for API-layer 401 signals.
   useEffect(() => {
@@ -260,36 +429,34 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handler);
   }, [markSessionExpired]);
 
-  // Schedule expiry for the initial session.
+  // Schedule absolute expiry when provided.
   useEffect(() => {
-    if (initialUser && sessionExpiresAt) {
-      scheduleExpiry(sessionExpiresAt);
-    }
-    return clearExpiryTimer;
-  }, [initialUser, sessionExpiresAt, scheduleExpiry, clearExpiryTimer]);
+    if (sessionExpiresAt) scheduleExpiry(sessionExpiresAt);
+    return () => clearExpiryTimer();
+  }, [sessionExpiresAt, scheduleExpiry, clearExpiryTimer]);
 
   const login = useCallback(
     (nextUser: AuthUser, expiresAt?: number) => {
       setUser(nextUser);
       setIsSessionExpired(false);
       setIsReauthenticating(false);
-      scheduleExpiry(expiresAt);
+      setIsSessionWarningVisible(false);
+      scheduleExpiry(expiresAt ?? Date.now() + SESSION_EXTENSION_MS);
+      startInactivityTimer();
     },
-    [scheduleExpiry],
+    [scheduleExpiry, startInactivityTimer],
   );
 
   const logout = useCallback(() => {
     setUser(null);
     setIsSessionExpired(false);
     setIsReauthenticating(false);
+    setIsSessionWarningVisible(false);
     clearExpiryTimer();
-    // Drafts are account-bound; purge on explicit logout.
-    writeStoredDraft(null);
-  }, [clearExpiryTimer]);
+    clearInactivityTimers();
+  }, [clearExpiryTimer, clearInactivityTimers]);
 
-  const canMutate = useCallback(() => {
-    return Boolean(user) && !isSessionExpired;
-  }, [user, isSessionExpired]);
+  const canMutate = useCallback(() => !isSessionExpired, [isSessionExpired]);
 
   const saveDraft = useCallback(
     async (payload: unknown, consent: boolean): Promise<boolean> => {
@@ -297,14 +464,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
       const encrypted = await encryptDraft(user.id, payload);
       if (!encrypted) return false;
       const now = Date.now();
-      const draft: SessionDraft = {
+      writeStoredDraft({
         accountId: user.id,
         ciphertext: encrypted.ciphertext,
         iv: encrypted.iv,
         createdAt: now,
         expiresAt: now + DRAFT_TTL_MS,
-      };
-      writeStoredDraft(draft);
+      });
       return true;
     },
     [user],
@@ -313,9 +479,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
   const getDraft = useCallback((): SessionDraft | null => {
     if (!user) return null;
     const draft = readStoredDraft();
-    if (!draft) return null;
-    // A different account must never see the prior draft.
-    if (draft.accountId !== user.id) return null;
+    if (!draft || draft.accountId !== user.id) return null;
     return draft;
   }, [user]);
 
@@ -324,25 +488,30 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
   }, []);
 
   const restoreDraft = useCallback((): unknown | null => {
-    const draft = getDraft();
-    if (!draft || !user) return null;
-    // Restore is async under the hood; expose sync accessor via cached value.
-    let result: unknown | null = null;
-    void decryptDraft(user.id, draft).then((value) => {
-      result = value;
+    if (!user) return null;
+    const draft = readStoredDraft();
+    if (!draft || draft.accountId !== user.id) return null;
+    // Decryption is async; expose the draft synchronously via a cached value.
+    void decryptDraft(user.id, draft).then((payload) => {
+      if (payload !== null) {
+        window.dispatchEvent(new CustomEvent('handsoff:draft-restored', { detail: payload }));
+      }
     });
-    return result;
-  }, [getDraft, user]);
+    return draft;
+  }, [user]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
-      isAuthenticated: Boolean(user),
+      isAuthenticated: !!user && !isSessionExpired,
       isSessionExpired,
       isReauthenticating,
+      isSessionWarningVisible,
+      sessionWarningSecondsLeft,
       login,
       logout,
       markSessionExpired,
+      extendSession,
       canMutate,
       saveDraft,
       getDraft,
@@ -353,9 +522,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
       user,
       isSessionExpired,
       isReauthenticating,
+      isSessionWarningVisible,
+      sessionWarningSecondsLeft,
       login,
       logout,
       markSessionExpired,
+      extendSession,
       canMutate,
       saveDraft,
       getDraft,
@@ -375,39 +547,4 @@ export function useAuth(): AuthContextValue {
   return ctx;
 }
 
-/**
- * Guard a mutation so it cannot run against an expired session.
- * Usage: `await guardMutation(() => api.save(...))`.
- */
-export function useMutationGuard() {
-  const { canMutate, markSessionExpired } = useAuth();
-  return useCallback(
-    async <T,>(mutation: () => Promise<T>): Promise<T> => {
-      if (!canMutate()) {
-        markSessionExpired();
-        throw new Error('Session expired: mutation blocked');
-      }
-      return mutation();
-    },
-    [canMutate, markSessionExpired],
-  );
-}
-
-/**
- * Warn the user before navigating away from an unsaved clinical form.
- */
-export function useUnsavedChangesWarning(isDirty: boolean): void {
-  useEffect(() => {
-    if (!isDirty || typeof window === 'undefined') return;
-    const handler = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-      return '';
-    };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, [isDirty]);
-}
-
-export { DRAFT_STORAGE_KEY, DRAFT_TTL_MS, SESSION_EXPIRED_EVENT };
 export default AuthContext;

@@ -71,6 +71,12 @@ export interface BuildAnalyticsExportOptions {
   account?: ExportAccount | null;
   /** Overrides the source timestamp (used by tests). */
   generatedAt?: string;
+  /**
+   * Optional inclusive date range filter (YYYY-MM-DD). When provided, only
+   * rows whose date falls inside the range are exported and the report
+   * metadata reflects the filtered range.
+   */
+  dateRange?: { startDate?: string; endDate?: string } | null;
 }
 
 const METADATA_FIELDS: ExportField[] = [
@@ -192,6 +198,22 @@ export function readStoredExportAccount(): ExportAccount | null {
   }
 }
 
+function normalizeIsoDate(value: string | undefined): string | null {
+  if (!value) return null;
+  const parsed = Date.parse(value);
+  if (Number.isNaN(parsed)) return null;
+  return toIsoDate(new Date(parsed));
+}
+
+function isWithinRange(dateValue: string, startDate: string | null, endDate: string | null): boolean {
+  const parsed = Date.parse(dateValue);
+  if (Number.isNaN(parsed)) return true;
+  const iso = toIsoDate(new Date(parsed));
+  if (startDate && iso < startDate) return false;
+  if (endDate && iso > endDate) return false;
+  return true;
+}
+
 export function buildAnalyticsExport(
   data: AnalyticsExportData,
   options: BuildAnalyticsExportOptions = {},
@@ -199,7 +221,31 @@ export function buildAnalyticsExport(
   const includePersonalData = options.includePersonalData === true;
   const generatedAt =
     options.generatedAt ?? (isValidDate(data.timestamp) ? new Date(data.timestamp).toISOString() : '');
-  const dateRange = resolveExportDateRange(data.timestamp, data.engagementData.length, generatedAt);
+
+  const filterStart = normalizeIsoDate(options.dateRange?.startDate);
+  const filterEnd = normalizeIsoDate(options.dateRange?.endDate);
+  const hasFilter = Boolean(filterStart || filterEnd);
+
+  const engagementData = hasFilter
+    ? data.engagementData.filter((row) => isWithinRange(row.date, filterStart, filterEnd))
+    : data.engagementData;
+
+  const dateRange = hasFilter
+    ? (() => {
+        const dates = engagementData
+          .map((row) => normalizeIsoDate(row.date))
+          .filter((value): value is string => value !== null)
+          .sort();
+        if (dates.length === 0) return null;
+        const startDate = filterStart ?? dates[0];
+        const endDate = filterEnd ?? dates[dates.length - 1];
+        const days =
+          Math.floor(
+            (Date.parse(endDate) - Date.parse(startDate)) / (24 * 60 * 60 * 1000),
+          ) + 1;
+        return { startDate, endDate, days: Math.max(days, 1) };
+      })()
+    : resolveExportDateRange(data.timestamp, data.engagementData.length, generatedAt);
 
   const metadataFields = [...METADATA_FIELDS];
   if (options.account?.id) metadataFields.push(ACCOUNT_FIELDS.id);
@@ -222,45 +268,54 @@ export function buildAnalyticsExport(
       title: 'User Engagement',
       fields: [
         field('date', 'Date'),
-        field('activeUsers', 'Active users'),
-        field('newSignups', 'New signups'),
+        field('active_users', 'Active users'),
+        field('new_signups', 'New signups'),
       ],
-      rows: data.engagementData,
+      rows: engagementData.map((row) => ({
+        date: row.date,
+        active_users: row.activeUsers,
+        new_signups: row.newSignups,
+      })),
     },
     {
       id: 'health',
       title: 'Pet Health',
-      fields: [field('name', 'Health status'), field('value', 'Pets')],
-      rows: data.healthData.map(({ name, value }) => ({ name, value })),
+      fields: [field('name', 'Category'), field('value', 'Count')],
+      rows: data.healthData.map((row) => ({ name: row.name, value: row.value })),
     },
     {
       id: 'vaccination',
       title: 'Vaccination Compliance',
       fields: [
         field('month', 'Month'),
-        field('compliant', 'Compliant (%)'),
-        field('nonCompliant', 'Non-compliant (%)'),
+        field('compliant', 'Compliant'),
+        field('non_compliant', 'Non-compliant'),
       ],
-      rows: data.vaccinationData,
+      rows: data.vaccinationData.map((row) => ({
+        month: row.month,
+        compliant: row.compliant,
+        non_compliant: row.nonCompliant,
+      })),
     },
     {
-      id: 'geographic',
+      id: 'geo',
       title: 'Geographic Distribution',
-      fields: [
-        { key: 'region', label: 'Region', containsPersonalData: true, mask: 'text' },
-        field('users', 'Users'),
-      ],
-      rows: data.geoData,
+      fields: [field('region', 'Region'), field('users', 'Users')],
+      rows: data.geoData.map((row) => ({ region: row.region, users: row.users })),
     },
     {
-      id: 'apiUsage',
+      id: 'api_usage',
       title: 'API Usage',
-      rows: data.apiUsageData,
       fields: [
         field('time', 'Time'),
         field('requests', 'Requests'),
         field('errors', 'Errors'),
       ],
+      rows: data.apiUsageData.map((row) => ({
+        time: row.time,
+        requests: row.requests,
+        errors: row.errors,
+      })),
     },
   ];
 
@@ -274,26 +329,14 @@ export function buildAnalyticsExport(
     .filter((section) => section.id !== 'metadata')
     .reduce((total, section) => total + section.rows.length, 0);
 
-  const analyticsExport: AnalyticsExport = {
+  const base: Omit<AnalyticsExport, 'csv'> = {
     generatedAt,
     dateRange,
     sections,
     rowCount,
     dataRowCount,
     personalDataIncluded: includePersonalData,
-    csv: '',
   };
 
-  return { ...analyticsExport, csv: toCsv(analyticsExport) };
-}
-
-/** Triggers a browser download of the built export. */
-export function downloadAnalyticsExport(analyticsExport: AnalyticsExport): void {
-  const blob = new Blob([analyticsExport.csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `analytics_report_${analyticsExport.generatedAt || 'export'}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+  return { ...base, csv: toCsv(base) };
 }

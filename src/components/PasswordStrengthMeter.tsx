@@ -1,50 +1,110 @@
-import React from 'react';
-import { getPasswordStrength, validatePassword } from '../utils/passwordPolicy';
+import { useMemo } from 'react';
 
-interface Props {
-  password: string;
+export type PasswordStrengthLevel = 'weak' | 'fair' | 'strong' | 'very-strong';
+
+export interface PasswordRequirement {
+  id: string;
+  label: string;
+  met: boolean;
 }
 
-export default function PasswordStrengthMeter({ password }: Props) {
-  if (!password) return null;
+export interface PasswordStrengthResult {
+  level: PasswordStrengthLevel;
+  label: string;
+  score: number;
+  requirements: PasswordRequirement[];
+}
 
-  const strength = getPasswordStrength(password);
-  const { errors } = validatePassword(password);
+export interface PasswordStrengthMeterProps {
+  password: string;
+  className?: string;
+}
 
-  const checks = [
-    { label: 'At least 8 characters', pass: password.length >= 8 },
-    { label: 'Uppercase letter', pass: /[A-Z]/.test(password) },
-    { label: 'Lowercase letter', pass: /[a-z]/.test(password) },
-    { label: 'Number', pass: /[0-9]/.test(password) },
-    { label: 'Special character', pass: /[^A-Za-z0-9]/.test(password) },
+const LEVEL_LABELS: Record<PasswordStrengthLevel, string> = {
+  weak: 'Weak',
+  fair: 'Fair',
+  strong: 'Strong',
+  'very-strong': 'Very strong',
+};
+
+const LEVEL_COLORS: Record<PasswordStrengthLevel, string> = {
+  weak: 'bg-red-500',
+  fair: 'bg-amber-500',
+  strong: 'bg-blue-500',
+  'very-strong': 'bg-green-500',
+};
+
+const LEVEL_TEXT_COLORS: Record<PasswordStrengthLevel, string> = {
+  weak: 'text-red-600',
+  fair: 'text-amber-600',
+  strong: 'text-blue-600',
+  'very-strong': 'text-green-600',
+};
+
+export function evaluatePasswordStrength(password: string): PasswordStrengthResult {
+  const requirements: PasswordRequirement[] = [
+    { id: 'length', label: 'At least 8 characters', met: password.length >= 8 },
+    { id: 'lowercase', label: 'One lowercase letter', met: /[a-z]/.test(password) },
+    { id: 'uppercase', label: 'One uppercase letter', met: /[A-Z]/.test(password) },
+    { id: 'number', label: 'One number', met: /\d/.test(password) },
+    { id: 'symbol', label: 'One special character', met: /[^A-Za-z0-9]/.test(password) },
   ];
 
+  const metCount = requirements.filter((r) => r.met).length;
+
+  let level: PasswordStrengthLevel;
+  if (metCount <= 2) level = 'weak';
+  else if (metCount === 3) level = 'fair';
+  else if (metCount === 4) level = 'strong';
+  else level = 'very-strong';
+
+  return {
+    level,
+    label: LEVEL_LABELS[level],
+    score: metCount,
+    requirements,
+  };
+}
+
+export default function PasswordStrengthMeter({ password, className = '' }: PasswordStrengthMeterProps) {
+  const result = useMemo(() => evaluatePasswordStrength(password), [password]);
+  const total = result.requirements.length;
+  const filled = password ? result.score : 0;
+
   return (
-    <div className="mt-2 space-y-2" data-testid="password-strength-meter">
-      {/* Strength bar */}
-      <div className="flex gap-1">
-        {[0, 1, 2, 3, 4].map((i) => (
-          <div
-            key={i}
-            className="h-1.5 flex-1 rounded-full transition-all duration-300"
-            style={{
-              backgroundColor: i <= strength.score ? strength.color : '#e5e7eb',
-            }}
-          />
-        ))}
+    <div className={`space-y-2 ${className}`}>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-1 gap-1" aria-hidden="true">
+          {Array.from({ length: total }).map((_, index) => (
+            <span
+              key={index}
+              className={`h-1.5 flex-1 rounded-full transition-colors ${
+                index < filled ? LEVEL_COLORS[result.level] : 'bg-gray-200'
+              }`}
+            />
+          ))}
+        </div>
+        {password && (
+          <span className={`text-xs font-semibold ${LEVEL_TEXT_COLORS[result.level]}`}>
+            {result.label}
+          </span>
+        )}
       </div>
-      <p className="text-xs font-medium" style={{ color: strength.color }}>
-        {strength.label}
-      </p>
-      {/* Checklist */}
-      <ul className="space-y-0.5">
-        {checks.map(({ label, pass }) => (
+
+      <div role="status" aria-live="polite" className="sr-only">
+        {password ? `Password strength: ${result.label}` : ''}
+      </div>
+
+      <ul className="space-y-1">
+        {result.requirements.map((req) => (
           <li
-            key={label}
-            className={`text-xs flex items-center gap-1 ${pass ? 'text-green-600' : 'text-gray-400'}`}
+            key={req.id}
+            className={`flex items-center gap-1.5 text-xs ${
+              req.met ? 'text-green-600' : 'text-gray-500'
+            }`}
           >
-            <span>{pass ? '✓' : '○'}</span>
-            {label}
+            <span aria-hidden="true">{req.met ? '✓' : '○'}</span>
+            <span>{req.label}</span>
           </li>
         ))}
       </ul>
