@@ -515,6 +515,7 @@ export default function MultiSigSetup({
             />
           </div>
         </div>
+        )}
 
         {/* Weight summary */}
         <div className="bg-gray-50 rounded-lg px-4 py-3 text-xs text-gray-600">

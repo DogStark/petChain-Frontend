@@ -67,7 +67,7 @@ export default function ConfirmationDialog({
     if (!dialogRef.current) return [];
     return Array.from(
       dialogRef.current.querySelectorAll<HTMLElement>(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
       )
     );
   }, []);
@@ -77,18 +77,22 @@ export default function ConfirmationDialog({
       if (e.key !== "Tab") return;
 
       const focusable = getFocusableElements();
-      if (focusable.length === 0) return;
+      if (focusable.length === 0) {
+        e.preventDefault();
+        return;
+      }
 
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
 
       if (e.shiftKey) {
-        if (document.activeElement === first) {
+        if (active === first || !dialogRef.current?.contains(active)) {
           e.preventDefault();
           last.focus();
         }
       } else {
-        if (document.activeElement === last) {
+        if (active === last || !dialogRef.current?.contains(active)) {
           e.preventDefault();
           first.focus();
         }
@@ -98,20 +102,21 @@ export default function ConfirmationDialog({
   );
 
   useEffect(() => {
-    if (open) {
-      previousFocusRef.current = document.activeElement as HTMLElement;
-      document.body.style.overflow = "hidden";
+    if (!open) return;
 
-      requestAnimationFrame(() => {
-        confirmButtonRef.current?.focus();
-      });
-    } else {
-      document.body.style.overflow = "";
-      previousFocusRef.current?.focus();
-    }
+    previousFocusRef.current = document.activeElement as HTMLElement;
+    document.body.style.overflow = "hidden";
+
+    requestAnimationFrame(() => {
+      confirmButtonRef.current?.focus();
+    });
 
     return () => {
       document.body.style.overflow = "";
+      const toRestore = previousFocusRef.current;
+      if (toRestore && typeof toRestore.focus === "function" && toRestore.isConnected) {
+        toRestore.focus();
+      }
     };
   }, [open]);
 
@@ -156,7 +161,7 @@ export default function ConfirmationDialog({
             <div
               className={`flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center ${styles.iconBg}`}
             >
-              <AlertTriangle className={`w-5 h-5 ${styles.icon}`} />
+              <AlertTriangle className={`w-5 h-5 ${styles.icon}`} aria-hidden="true" />
             </div>
             <div className="flex-1 min-w-0">
               <h2
@@ -178,7 +183,7 @@ export default function ConfirmationDialog({
               aria-label="Close dialog"
               disabled={loading}
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
 

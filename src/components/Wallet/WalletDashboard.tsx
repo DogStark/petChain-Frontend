@@ -64,6 +64,7 @@ export default function WalletDashboard({
   const [deletePin, setDeletePin] = useState('');
   const [showPin, setShowPin] = useState(false);
   const [deleteAckUnverified, setDeleteAckUnverified] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   React.useEffect(() => {
     let timeoutId: NodeJS.Timeout;
@@ -174,12 +175,14 @@ export default function WalletDashboard({
               </div>
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={onRefreshBalance}
                   disabled={balanceLoading}
-                  className="p-2 text-gray-400 hover:text-blue-600 transition-colors"
+                  className="p-2 text-gray-500 hover:text-blue-600 transition-colors"
                   title="Refresh balance"
+                  aria-label="Refresh balance"
                 >
-                  <RefreshCw size={16} className={balanceLoading ? 'animate-spin' : ''} />
+                  <RefreshCw size={16} aria-hidden="true" className={balanceLoading ? 'animate-spin' : ''} />
                 </button>
                 <SafeExternalLink
                   href={getExplorerUrl(selectedWallet.publicKey, isTestnet)}
@@ -198,11 +201,13 @@ export default function WalletDashboard({
                 <span className="sm:hidden">{truncate(selectedWallet.publicKey)}</span>
               </code>
               <button
+                type="button"
                 onClick={copyAddress}
-                className="ms-3 flex-shrink-0 p-1.5 text-gray-400 hover:text-blue-600 transition-colors"
+                className="ms-3 flex-shrink-0 p-1.5 text-gray-500 hover:text-blue-600 transition-colors"
                 title="Copy address"
+                aria-label={copied ? 'Address copied' : 'Copy address'}
               >
-                {copied ? <CheckCircle size={16} className="text-green-500" /> : <Copy size={16} />}
+                {copied ? <CheckCircle size={16} aria-hidden="true" className="text-green-500" /> : <Copy size={16} aria-hidden="true" />}
               </button>
             </div>
 
@@ -352,11 +357,12 @@ export default function WalletDashboard({
                   </div>
                 )}
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="delete-wallet-pin" className="block text-sm font-medium text-gray-700 mb-1">
                     Enter PIN to confirm deletion
                   </label>
                   <div className="relative">
                     <input
+                      id="delete-wallet-pin"
                       type={showPin ? 'text' : 'password'}
                       value={deletePin}
                       onChange={(e) => setDeletePin(e.target.value)}
@@ -365,10 +371,11 @@ export default function WalletDashboard({
                     />
                     <button
                       type="button"
+                      aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
                       onClick={() => setShowPin((s) => !s)}
-                      className="absolute inset-y-0 right-0 px-3 text-gray-400 hover:text-gray-600"
+                      className="absolute inset-y-0 right-0 px-3 text-gray-500 hover:text-gray-700"
                     >
-                      {showPin ? <EyeOff size={16} /> : <Eye size={16} />}
+                      {showPin ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
                     </button>
                   </div>
                 </div>

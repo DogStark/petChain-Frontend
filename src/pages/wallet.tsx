@@ -97,6 +97,7 @@ export default function WalletPage() {
     setupMultiSig,
     removeSigner,
     exportBackup,
+    markBackupAsVerified,
     importBackup,
     fundTestnet,
   } = useWallet();
@@ -128,13 +129,13 @@ export default function WalletPage() {
         {/* Page Header */}
         <div className="bg-white border-b border-gray-200">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
-            <div className="flex items-center gap-2 text-sm text-gray-400 mb-1">
+            <div className="flex items-center gap-2 text-sm text-gray-600 mb-1">
               <span>PetChain</span>
-              <ChevronRight size={14} />
-              <span className="text-gray-700 font-medium">Wallet</span>
+              <ChevronRight size={14} aria-hidden="true" />
+              <span className="text-gray-800 font-medium">Wallet</span>
             </div>
             <h1 className="text-2xl font-bold text-gray-900">Wallet Management</h1>
-            <p className="text-sm text-gray-500 mt-0.5">
+            <p className="text-sm text-gray-600 mt-0.5">
               Custodial Stellar wallets — your keys, encrypted on your device.
               {IS_TESTNET && (
                 <span className="ml-2 text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full font-medium">
@@ -163,12 +164,12 @@ export default function WalletPage() {
                         : 'text-gray-700 hover:bg-gray-50'
                     }`}
                   >
-                    <span className={activeTab === item.id ? 'text-blue-600' : 'text-gray-400'}>
+                    <span className={activeTab === item.id ? 'text-blue-700' : 'text-gray-500'} aria-hidden="true">
                       {item.icon}
                     </span>
                     <div className="min-w-0">
                       <p className="text-sm font-medium leading-tight">{item.label}</p>
-                      <p className="text-xs text-gray-400 truncate">{item.description}</p>
+                      <p className="text-xs text-gray-600 truncate">{item.description}</p>
                     </div>
                   </button>
                 ))}
@@ -289,7 +290,11 @@ export default function WalletPage() {
               {activeTab === 'backup' && (
                 <div>
                   <h2 className="text-lg font-semibold text-gray-900 mb-4">Wallet Backup</h2>
-                  <WalletBackup wallet={selectedWallet} onExportBackup={exportBackup} />
+                  <WalletBackup
+                    wallet={selectedWallet}
+                    onExportBackup={exportBackup}
+                    onConfirmBackup={markBackupAsVerified}
+                  />
                 </div>
               )}
 

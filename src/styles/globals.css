@@ -145,6 +145,39 @@ body {
   font-family: 'Inter', Arial, Helvetica, sans-serif;
 }
 
+/* ── Global visible keyboard focus indicators (WCAG 2.1 AA 2.4.7) ── */
+:where(
+  a[href],
+  button,
+  input,
+  select,
+  textarea,
+  summary,
+  [tabindex]:not([tabindex="-1"]),
+  [role="button"],
+  [role="tab"],
+  [role="radio"],
+  [role="option"],
+  [role="menuitem"],
+  [role="checkbox"],
+  [role="switch"]
+):focus-visible {
+  outline: 2px solid var(--color-accent, #4f46e5) !important;
+  outline-offset: 2px !important;
+}
+
+[data-theme="high-contrast"] :where(
+  a[href],
+  button,
+  input,
+  select,
+  textarea,
+  [tabindex]:not([tabindex="-1"])
+):focus-visible {
+  outline: 3px solid #ffff00 !important;
+  outline-offset: 2px !important;
+}
+
 /* ── Utility classes ── */
 @layer utilities {
   /* Marquee */

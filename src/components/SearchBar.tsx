@@ -39,10 +39,15 @@ export default function SearchBar({
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [popularQueries, setPopularQueries] = useState<string[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [activeOptionIndex, setActiveOptionIndex] = useState(-1);
   const [showFilterPanel, setShowFilterPanel] = useState(false);
   const [filters, setFilters] = useState<SearchFilters>({});
   const [isLoading, setIsLoading] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
+
+  const combinedOptions = [...suggestions, ...popularQueries];
+  const isListboxOpen = showSuggestions && combinedOptions.length > 0;
+  const listboxId = 'search-suggestions-listbox';
 
   // Fetch popular queries on mount
   useEffect(() => {
@@ -104,23 +109,55 @@ export default function SearchBar({
     const value = e.target.value;
     setQuery(value);
     setShowSuggestions(true);
+    setActiveOptionIndex(-1);
     debouncedFetchSuggestions(value);
   };
 
   const handleSearch = () => {
     setShowSuggestions(false);
+    setActiveOptionIndex(-1);
     onSearch(query, filters);
   };
 
-  const handleKeyPress = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      handleSearch();
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      if (combinedOptions.length > 0) {
+        e.preventDefault();
+        setShowSuggestions(true);
+        setActiveOptionIndex((prev) => (prev + 1) % combinedOptions.length);
+      }
+    } else if (e.key === 'ArrowUp') {
+      if (combinedOptions.length > 0) {
+        e.preventDefault();
+        setShowSuggestions(true);
+        setActiveOptionIndex((prev) => (prev <= 0 ? combinedOptions.length - 1 : prev - 1));
+      }
+    } else if (e.key === 'Home' && isListboxOpen) {
+      e.preventDefault();
+      setActiveOptionIndex(0);
+    } else if (e.key === 'End' && isListboxOpen) {
+      e.preventDefault();
+      setActiveOptionIndex(combinedOptions.length - 1);
+    } else if (e.key === 'Escape') {
+      if (showSuggestions) {
+        e.preventDefault();
+        setShowSuggestions(false);
+        setActiveOptionIndex(-1);
+      }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (isListboxOpen && activeOptionIndex >= 0 && activeOptionIndex < combinedOptions.length) {
+        handleSuggestionClick(combinedOptions[activeOptionIndex]);
+      } else {
+        handleSearch();
+      }
     }
   };
 
   const handleSuggestionClick = (suggestion: string) => {
     setQuery(suggestion);
     setShowSuggestions(false);
+    setActiveOptionIndex(-1);
     onSearch(suggestion, filters);
   };
 
@@ -173,15 +210,26 @@ export default function SearchBar({
         <div className="relative flex-1">
           <input
             type="text"
+            role="combobox"
+            aria-label={placeholder}
+            aria-autocomplete="list"
+            aria-expanded={isListboxOpen}
+            aria-controls={isListboxOpen ? listboxId : undefined}
+            aria-activedescendant={
+              isListboxOpen && activeOptionIndex >= 0
+                ? `${listboxId}-option-${activeOptionIndex}`
+                : undefined
+            }
             value={query}
             onChange={handleInputChange}
-            onKeyPress={handleKeyPress}
+            onKeyDown={handleKeyDown}
             onFocus={() => setShowSuggestions(true)}
             placeholder={placeholder}
-            className="w-full px-4 py-3 pl-12 pr-4 text-gray-700 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent shadow-sm"
+            className="w-full px-4 py-3 pl-12 pr-4 text-gray-800 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent shadow-sm"
           />
           <svg
-            className="absolute left-4 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400"
+            aria-hidden="true"
+            className="absolute left-4 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-500"
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
@@ -195,20 +243,32 @@ export default function SearchBar({
           </svg>
 
           {/* Suggestions Dropdown */}
-          {showSuggestions && (suggestions.length > 0 || popularQueries.length > 0) && (
-            <div className="absolute z-10 w-full mt-2 bg-white border border-gray-200 rounded-lg shadow-lg max-h-80 overflow-y-auto">
+          {isListboxOpen && (
+            <div
+              id={listboxId}
+              role="listbox"
+              aria-label="Search suggestions"
+              className="absolute z-10 w-full mt-2 bg-white border border-gray-200 rounded-lg shadow-lg max-h-80 overflow-y-auto"
+            >
               {suggestions.length > 0 && (
                 <div className="p-2">
-                  <div className="text-xs text-gray-500 px-2 py-1 font-semibold">Suggestions</div>
+                  <div className="text-xs text-gray-600 px-2 py-1 font-semibold">Suggestions</div>
                   {suggestions.map((suggestion, index) => (
                     <button
-                      key={index}
+                      key={`suggestion-${index}`}
+                      id={`${listboxId}-option-${index}`}
+                      type="button"
+                      role="option"
+                      aria-selected={activeOptionIndex === index}
                       onClick={() => handleSuggestionClick(suggestion)}
-                      className="w-full text-left px-4 py-2 hover:bg-blue-50 rounded transition-colors"
+                      className={`w-full text-left px-4 py-2 rounded transition-colors ${
+                        activeOptionIndex === index ? 'bg-blue-100 text-blue-900' : 'hover:bg-blue-50'
+                      }`}
                     >
                       <span className="flex items-center gap-2">
                         <svg
-                          className="w-4 h-4 text-gray-400"
+                          aria-hidden="true"
+                          className="w-4 h-4 text-gray-500"
                           fill="none"
                           stroke="currentColor"
                           viewBox="0 0 24 24"
@@ -229,33 +289,43 @@ export default function SearchBar({
 
               {popularQueries.length > 0 && (
                 <div className="p-2 border-t">
-                  <div className="text-xs text-gray-500 px-2 py-1 font-semibold">
+                  <div className="text-xs text-gray-600 px-2 py-1 font-semibold">
                     Popular Searches
                   </div>
-                  {popularQueries.map((popular, index) => (
-                    <button
-                      key={index}
-                      onClick={() => handleSuggestionClick(popular)}
-                      className="w-full text-left px-4 py-2 hover:bg-blue-50 rounded transition-colors"
-                    >
-                      <span className="flex items-center gap-2">
-                        <svg
-                          className="w-4 h-4 text-gray-400"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"
-                          />
-                        </svg>
-                        {popular}
-                      </span>
-                    </button>
-                  ))}
+                  {popularQueries.map((popular, idx) => {
+                    const optionIndex = suggestions.length + idx;
+                    return (
+                      <button
+                        key={`popular-${idx}`}
+                        id={`${listboxId}-option-${optionIndex}`}
+                        type="button"
+                        role="option"
+                        aria-selected={activeOptionIndex === optionIndex}
+                        onClick={() => handleSuggestionClick(popular)}
+                        className={`w-full text-left px-4 py-2 rounded transition-colors ${
+                          activeOptionIndex === optionIndex ? 'bg-blue-100 text-blue-900' : 'hover:bg-blue-50'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <svg
+                            aria-hidden="true"
+                            className="w-4 h-4 text-gray-500"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth={2}
+                              d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"
+                            />
+                          </svg>
+                          {popular}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -263,18 +333,22 @@ export default function SearchBar({
         </div>
 
         <button
+          type="button"
           onClick={handleSearch}
-          className="px-6 py-3 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition-colors shadow-sm"
+          className="px-6 py-3 bg-blue-700 text-white font-semibold rounded-lg hover:bg-blue-800 transition-colors shadow-sm"
         >
           Search
         </button>
 
         {showFilters && (
           <button
+            type="button"
             onClick={() => setShowFilterPanel(!showFilterPanel)}
-            className="px-4 py-3 bg-gray-100 text-gray-700 font-semibold rounded-lg hover:bg-gray-200 transition-colors shadow-sm"
+            aria-label="Toggle search filters"
+            aria-expanded={showFilterPanel}
+            className="px-4 py-3 bg-gray-100 text-gray-800 font-semibold rounded-lg hover:bg-gray-200 transition-colors shadow-sm"
           >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -286,9 +360,11 @@ export default function SearchBar({
         )}
 
         <button
+          type="button"
           onClick={getGeolocation}
           disabled={isLoading}
-          className="px-4 py-3 bg-green-100 text-green-700 font-semibold rounded-lg hover:bg-green-200 transition-colors shadow-sm disabled:opacity-50"
+          aria-label="Use my location"
+          className="px-4 py-3 bg-green-100 text-green-800 font-semibold rounded-lg hover:bg-green-200 transition-colors shadow-sm disabled:opacity-50"
           title="Use my location"
         >
           {isLoading ? (

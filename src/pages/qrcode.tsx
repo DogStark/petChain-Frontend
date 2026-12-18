@@ -17,6 +17,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import React, { useState, useEffect, useCallback } from 'react';
 
 import ProtectedRoute from '@/components/ProtectedRoute';
+import Dialog from '@/components/ui/Dialog';
 import type { QRCodeRecord, ScanAnalytics } from '@/lib/api/qrcodeAPI';
 import { qrcodeAPI } from '@/lib/api/qrcodeAPI';
 
@@ -135,16 +136,25 @@ function AnalyticsPanel({ qrCodeId, onClose }: { qrCodeId: string; onClose: () =
   }, [qrCodeId]);
 
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[80vh] overflow-y-auto p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-bold flex items-center gap-2">
-            <BarChart2 size={20} /> QR Analytics
-          </h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-700 text-xl font-bold">
-            ×
-          </button>
-        </div>
+    <Dialog
+      isOpen
+      onClose={onClose}
+      titleId="qr-analytics-title"
+      className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[80vh] overflow-y-auto p-6"
+    >
+      <div className="flex items-center justify-between mb-4">
+        <h2 id="qr-analytics-title" className="text-lg font-bold flex items-center gap-2">
+          <BarChart2 size={20} aria-hidden="true" /> QR Analytics
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close QR analytics"
+          className="text-gray-600 hover:text-gray-800 text-xl font-bold rounded p-1"
+        >
+          ×
+        </button>
+      </div>
 
         {loading ? (
           <div className="flex justify-center py-8">
@@ -213,8 +223,7 @@ function AnalyticsPanel({ qrCodeId, onClose }: { qrCodeId: string; onClose: () =
         ) : (
           <p className="text-center text-gray-500 py-8">No analytics data available.</p>
         )}
-      </div>
-    </div>
+    </Dialog>
   );
 }
 

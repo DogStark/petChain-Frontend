@@ -3,11 +3,14 @@ import type { NextRequest } from 'next/server';
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: blob:",
-  "font-src 'self'",
-  "connect-src 'self'",
+  "font-src 'self' https://fonts.gstatic.com",
+  "connect-src 'self' https://horizon.stellar.org https://horizon-testnet.stellar.org https://soroban-testnet.stellar.org https://soroban.stellar.org https://friendbot.stellar.org https://fcm.googleapis.com",
+  "frame-src 'self' https://horizon.stellar.org https://albedo.link https://wallet.freighter.app",
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

@@ -20,17 +20,19 @@ interface Props {
   /** walletId on the server, required for server-side backup storage */
   serverWalletId?: string;
   onExportBackup: (pin: string) => Promise<BackupData>;
+  onConfirmBackup?: () => void;
 }
 
 /** How many seconds the public key copy confirmation is shown. */
 const COPY_FEEDBACK_DURATION_MS = 2_000;
 
-export default function WalletBackup({ wallet, serverWalletId, onExportBackup }: Props) {
+export default function WalletBackup({ wallet, serverWalletId, onExportBackup, onConfirmBackup }: Props) {
   const [pin, setPin] = useState('');
   const [showPin, setShowPin] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exported, setExported] = useState(false);
+  const [backupConfirmed, setBackupConfirmed] = useState(false);
   const [serverBackupDone, setServerBackupDone] = useState(false);
 
   // Copy-button state for the public key
@@ -234,7 +236,6 @@ export default function WalletBackup({ wallet, serverWalletId, onExportBackup }:
               autoCorrect="off"
               spellCheck={false}
               className="w-full px-3 py-2 pr-10 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-              autoComplete="current-password"
             />
             <button
               type="button"
@@ -259,13 +260,35 @@ export default function WalletBackup({ wallet, serverWalletId, onExportBackup }:
 
         {exported && (
           <div
-            className="flex items-center gap-2 text-sm text-green-700 bg-green-50 border border-green-200 rounded-lg px-3 py-2"
+            className="flex flex-col gap-3 text-sm text-green-700 bg-green-50 border border-green-200 rounded-lg px-3 py-3"
             role="status"
           >
-            <CheckCircle size={15} />
-            {serverBackupDone
-              ? 'Backup downloaded and saved to server. Store the local file in a secure location as well.'
-              : 'Backup downloaded. Store it in a secure location.'}
+            <div className="flex items-center gap-2">
+              <CheckCircle size={15} aria-hidden="true" />
+              {serverBackupDone
+                ? 'Backup downloaded and saved to server. Store the local file in a secure location as well.'
+                : 'Backup downloaded. Store it in a secure location.'}
+            </div>
+            {onConfirmBackup && !wallet.backupVerified && !backupConfirmed && (
+              <div className="border-t border-green-200 pt-2 flex flex-col gap-2">
+                <label className="flex items-start gap-2 text-xs text-green-900 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={backupConfirmed}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setBackupConfirmed(true);
+                        onConfirmBackup();
+                      }
+                    }}
+                    className="mt-0.5 h-4 w-4 rounded border-green-400 text-green-600 focus:ring-green-500"
+                  />
+                  <span>
+                    I have securely stored my encrypted backup file and recovery PIN offline.
+                  </span>
+                </label>
+              </div>
+            )}
           </div>
         )}
 

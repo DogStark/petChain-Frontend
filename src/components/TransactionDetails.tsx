@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import Dialog from '@/components/ui/Dialog';
 import type {
   Transaction,
   TransactionReceipt,
@@ -70,15 +71,26 @@ export default function TransactionDetails({ transactionId, onClose }: Transacti
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-        <div className="p-6">
-          <div className="flex justify-between items-center mb-4">
-            <h2 className="text-2xl font-bold">Transaction Details</h2>
-            <button onClick={onClose} className="text-gray-500 hover:text-gray-700">
-              ✕
-            </button>
-          </div>
+    <Dialog
+      isOpen
+      onClose={onClose}
+      titleId="transaction-details-title"
+      className="bg-white rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto"
+    >
+      <div className="p-6">
+        <div className="flex justify-between items-center mb-4">
+          <h2 id="transaction-details-title" className="text-2xl font-bold">
+            Transaction Details
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close transaction details"
+            className="text-gray-600 hover:text-gray-800 rounded p-1"
+          >
+            ✕
+          </button>
+        </div>
 
           <div className="space-y-4">
             {isReceiptEligibleTransaction(receiptTransaction) && (
@@ -192,7 +204,6 @@ export default function TransactionDetails({ transactionId, onClose }: Transacti
             )}
           </div>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
