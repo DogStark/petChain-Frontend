@@ -9,6 +9,7 @@ import {
   Legend,
   ResponsiveContainer,
 } from 'recharts';
+import { useChartTheme } from '@/contexts/ThemeContext';
 
 export interface GeoDistributionPoint {
   region: string;
@@ -33,6 +34,7 @@ const GeoDistributionChart: React.FC<GeoDistributionChartProps> = ({
   onDateRangeChange,
   loading = false,
 }) => {
+  const chart = useChartTheme();
   const [activeRegion, setActiveRegion] = useState<string | null>(null);
 
   const totalUsers = useMemo(() => data.reduce((sum, entry) => sum + entry.users, 0), [data]);
@@ -44,12 +46,12 @@ const GeoDistributionChart: React.FC<GeoDistributionChartProps> = ({
   const showFilter = Boolean(dateRange && onDateRangeChange);
 
   return (
-    <div className="bg-white/60 backdrop-blur-sm p-6 rounded-3xl shadow-lg border border-transparent hover:shadow-xl transition-all duration-300 hover:scale-[1.02]">
-      <h3 className="text-lg font-bold mb-4 text-blue-700">Geographic Usage Patterns</h3>
+    <div className="bg-white/60 dark:bg-slate-800/60 backdrop-blur-sm p-6 rounded-3xl shadow-lg border border-transparent hover:shadow-xl transition-all duration-300 hover:scale-[1.02]">
+      <h3 className="text-lg font-bold mb-4 text-blue-700 dark:text-blue-300">Geographic Usage Patterns</h3>
 
       {showFilter && dateRange && onDateRangeChange && (
         <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end">
-          <label className="text-xs font-semibold text-gray-700">
+          <label className="text-xs font-semibold text-gray-700 dark:text-slate-300">
             From
             <input
               type="date"
@@ -58,10 +60,10 @@ const GeoDistributionChart: React.FC<GeoDistributionChartProps> = ({
               onChange={(event) =>
                 onDateRangeChange({ ...dateRange, startDate: event.target.value })
               }
-              className="mt-1 block w-full rounded-lg border border-gray-300 p-2 text-sm"
+              className="mt-1 block w-full rounded-lg border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-900 dark:text-slate-100 p-2 text-sm"
             />
           </label>
-          <label className="text-xs font-semibold text-gray-700">
+          <label className="text-xs font-semibold text-gray-700 dark:text-slate-300">
             To
             <input
               type="date"
@@ -70,11 +72,11 @@ const GeoDistributionChart: React.FC<GeoDistributionChartProps> = ({
               onChange={(event) =>
                 onDateRangeChange({ ...dateRange, endDate: event.target.value })
               }
-              className="mt-1 block w-full rounded-lg border border-gray-300 p-2 text-sm"
+              className="mt-1 block w-full rounded-lg border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-900 dark:text-slate-100 p-2 text-sm"
             />
           </label>
           {loading && (
-            <span role="status" className="text-xs text-gray-600 sm:pb-2">
+            <span role="status" className="text-xs text-gray-600 dark:text-slate-400 sm:pb-2">
               Updating…
             </span>
           )}
@@ -98,25 +100,27 @@ const GeoDistributionChart: React.FC<GeoDistributionChartProps> = ({
             }}
             onMouseLeave={() => setActiveRegion(null)}
           >
-            <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f0f0f0" />
-            <XAxis type="number" stroke="#9ca3af" />
-            <YAxis dataKey="region" type="category" width={100} stroke="#9ca3af" />
+            <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={chart.grid} />
+            <XAxis type="number" stroke={chart.axis} tick={{ fill: chart.axis }} />
+            <YAxis dataKey="region" type="category" width={100} stroke={chart.axis} tick={{ fill: chart.axis }} />
             <Tooltip
               contentStyle={{
-                backgroundColor: '#fff',
+                backgroundColor: chart.tooltipBackground,
+                color: chart.tooltipText,
                 borderRadius: '8px',
                 border: 'none',
-                boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
+                boxShadow: chart.tooltipShadow,
               }}
+              cursor={{ fill: chart.cursor }}
               formatter={(value: number, name: string) => [value.toLocaleString(), name]}
             />
-            <Legend />
+            <Legend wrapperStyle={{ color: chart.tooltipText }} />
             <Bar dataKey="users" name="Active Users" fill="#8884d8" radius={[0, 4, 4, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>
 
-      <p className="mt-3 text-sm text-gray-700" aria-live="polite">
+      <p className="mt-3 text-sm text-gray-700 dark:text-slate-300" aria-live="polite">
         {activeEntry
           ? `${activeEntry.region}: ${activeEntry.users.toLocaleString()} users${
               typeof activeEntry.pets === 'number'
