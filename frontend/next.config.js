@@ -1,6 +1,17 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  images: {
+    // Serve modern formats (WebP/AVIF) where the browser supports them.
+    formats: ['image/avif', 'image/webp'],
+    // Allow optimization of pet photos served from remote upload hosts.
+    remotePatterns: [
+      {
+        protocol: 'https',
+        hostname: '**',
+      },
+    ],
+  },
   async headers() {
     return [
       {
