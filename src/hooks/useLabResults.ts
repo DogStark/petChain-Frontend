@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { LabResultItem } from '@/types/lab-results';
 import { getLabResults } from '@/lib/api/labResultsAPI';
 
@@ -79,16 +79,30 @@ export interface UseLabResultsReturn {
   recentResults: LabResultItem[];
   loading: boolean;
   error: string | null;
+  outOfRangeResults: LabResultItem[];
+  hasOutOfRangeAlert: boolean;
+  dismissAlert: () => void;
+}
+
+function isOutOfRange(result: LabResultItem): boolean {
+  if (result.isAbnormal) return true;
+  const range = result.referenceRange;
+  if (!range || typeof result.value !== 'number') return false;
+  if (typeof range.min === 'number' && result.value < range.min) return true;
+  if (typeof range.max === 'number' && result.value > range.max) return true;
+  return false;
 }
 
 export function useLabResults(petId?: string): UseLabResultsReturn {
   const [results, setResults] = useState<LabResultItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [alertDismissed, setAlertDismissed] = useState(false);
 
   useEffect(() => {
     setLoading(true);
     setError(null);
+    setAlertDismissed(false);
     if (petId) {
       let cancelled = false;
       getLabResults(petId)
@@ -136,5 +150,25 @@ export function useLabResults(petId?: string): UseLabResultsReturn {
     [results]
   );
 
-  return { results, summary, recentResults, loading, error };
+  const outOfRangeResults = useMemo(
+    () => recentResults.filter(isOutOfRange),
+    [recentResults]
+  );
+
+  const hasOutOfRangeAlert = outOfRangeResults.length > 0 && !alertDismissed;
+
+  const dismissAlert = useCallback(() => {
+    setAlertDismissed(true);
+  }, []);
+
+  return {
+    results,
+    summary,
+    recentResults,
+    loading,
+    error,
+    outOfRangeResults,
+    hasOutOfRangeAlert,
+    dismissAlert,
+  };
 }
