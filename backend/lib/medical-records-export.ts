@@ -70,6 +70,16 @@ export interface PetDocumentRecord {
   url?: string;
 }
 
+export interface PostVisitInstructionRecord {
+  id: string;
+  visitId?: string;
+  visitDate?: string;
+  instructions: string;
+  templateName?: string;
+  acknowledgedAt?: string;
+  acknowledgedBy?: string;
+}
+
 export interface MedicalRecordsExportData {
   pet: PetDetails;
   vaccinations: VaccinationRecord[];
@@ -78,6 +88,7 @@ export interface MedicalRecordsExportData {
   medications: MedicationRecord[];
   emergencyContacts: EmergencyContact[];
   documents?: PetDocumentRecord[];
+  postVisitInstructions?: PostVisitInstructionRecord[];
 }
 
 export type ExportFormat = 'pdf' | 'csv';
@@ -116,6 +127,11 @@ const CSV_SECTIONS: Array<{
     key: 'documents',
     title: 'Documents',
     columns: ['name', 'category', 'labels', 'uploadedAt'],
+  },
+  {
+    key: 'postVisitInstructions',
+    title: 'Post-Visit Instructions',
+    columns: ['visitDate', 'templateName', 'instructions', 'acknowledgedAt', 'acknowledgedBy'],
   },
 ];
 
@@ -276,39 +292,6 @@ export function sendMedicalRecordsExport(
 export interface DuplicatePetCandidate {
   id: string;
   name: string;
-  species: string;
-  breed?: string;
-  dateOfBirth?: string;
-  householdId?: string;
-  mergedIntoPetId?: string | null;
-}
+  species: s
 
-export interface DuplicatePetPair {
-  primary: DuplicatePetCandidate;
-  duplicate: DuplicatePetCandidate;
-  matchReason: string;
-}
-
-export interface MergedPetRecord {
-  canonicalPetId: string;
-  mergedPetId: string;
-  mergedAt: string;
-  medicalHistory: MedicalRecordsExportData;
-}
-
-function normalizeDuplicateField(value?: string | null): string {
-  return (value || '').trim().toLowerCase().replace(/\s+/g, ' ');
-}
-
-/**
- * Flags likely duplicate pet profiles within the same household when name,
- * breed, and date of birth match. Already-merged records are ignored.
- */
-export function findDuplicatePetPairs(pets: DuplicatePetCandidate[]): DuplicatePetPair[] {
-  const active = pets.filter((pet) => !pet.mergedIntoPetId);
-  const pairs: DuplicatePetPair[] = [];
-
-  for (let i = 0; i < active.length; i += 1) {
-    f
-
-/* … truncated 4322 chars — edit only what you need near the top … */
+/* … truncated 1001 chars — edit only what you need near the top … */

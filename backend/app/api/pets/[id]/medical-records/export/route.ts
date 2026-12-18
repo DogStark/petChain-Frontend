@@ -42,6 +42,13 @@ function formatDate(value: unknown): string {
   return d.toISOString().slice(0, 10);
 }
 
+function formatDateTime(value: unknown): string {
+  if (!value) return '';
+  const d = new Date(value as string | Date);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toISOString().replace('T', ' ').slice(0, 16);
+}
+
 function buildCsv(data: {
   pet: any;
   vaccinations: any[];
@@ -49,6 +56,7 @@ function buildCsv(data: {
   allergies: any[];
   medications: any[];
   emergencyContacts: any[];
+  postVisitInstructions?: any[];
 }): string {
   const sections: string[] = [];
 
@@ -135,6 +143,18 @@ function buildCsv(data: {
     ),
   );
 
+  sections.push(
+    toCsvSection(
+      'Post-Visit Instructions',
+      ['Visit Date', 'Instructions', 'Acknowledged At'],
+      (data.postVisitInstructions ?? []).map((i) => [
+        formatDate(i.visitDate ?? i.createdAt),
+        i.instructions ?? i.content,
+        formatDateTime(i.acknowledgedAt),
+      ]),
+    ),
+  );
+
   return sections.join('\r\n');
 }
 
@@ -145,6 +165,7 @@ function buildPdfHtml(data: {
   allergies: any[];
   medications: any[];
   emergencyContacts: any[];
+  postVisitInstructions?: any[];
 }): string {
   const table = (headers: string[], rows: unknown[][]) => {
     if (!rows.length) return '<p class="empty">None recorded.</p>';
@@ -243,6 +264,16 @@ function buildPdfHtml(data: {
     ['Name', 'Relationship', 'Phone', 'Email'],
     data.emergencyContacts.map((c) => [c.name, c.relationship, c.phone, c.email]),
   )}
+
+  <h2>Post-Visit Instructions</h2>
+  ${table(
+    ['Visit Date', 'Instructions', 'Acknowledged At'],
+    (data.postVisitInstructions ?? []).map((i) => [
+      formatDate(i.visitDate ?? i.createdAt),
+      i.instructions ?? i.content,
+      formatDateTime(i.acknowledgedAt),
+    ]),
+  )}
 </body>
 </html>`;
 }
@@ -274,6 +305,7 @@ export async function GET(
         allergies: true,
         medications: true,
         emergencyContacts: true,
+        postVisitInstructions: true,
       },
     });
 
@@ -284,7 +316,7 @@ export async function GET(
     const userId = session.user.id;
     const role = (session.user as { role?: string }).role;
     const isOwner = pet.ownerId === userId;
-    const isVet = role === 'VET' || role === 'VETERINARIAN';
+    const isVet = role === 'VET' || role === 'ADMIN';
 
     if (!isOwner && !isVet) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -297,9 +329,10 @@ export async function GET(
       allergies: pet.allergies ?? [],
       medications: pet.medications ?? [],
       emergencyContacts: pet.emergencyContacts ?? [],
+      postVisitInstructions: pet.postVisitInstructions ?? [],
     };
 
-    const safeName = String(pet.name ?? 'pet').replace(/[^a-z0-9-_]+/gi, '-');
+    const filenameBase = `medical-records-${pet.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
 
     if (format === 'csv') {
       const csv = buildCsv(data);
@@ -307,7 +340,7 @@ export async function GET(
         status: 200,
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="medical-records-${safeName}.csv"`,
+          'Content-Disposition': `attachment; filename="${filenameBase}.csv"`,
         },
       });
     }
@@ -317,7 +350,7 @@ export async function GET(
       status: 200,
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
-        'Content-Disposition': `inline; filename="medical-records-${safeName}.html"`,
+        'Content-Disposition': `inline; filename="${filenameBase}.html"`,
       },
     });
   } catch (error) {
