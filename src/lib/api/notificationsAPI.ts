@@ -1,6 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 import { getApiBaseUrl } from './apiBaseUrl';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 import type {
   AppNotification,
   NotificationCategory,
@@ -135,6 +136,7 @@ class NotificationsAPI {
     });
 
     attachCorrelationInterceptor(this.api);
+    attachAuthRefreshInterceptor(this.api);
 
     // Add token to requests
     this.api.interceptors.request.use((config) => {

@@ -1,6 +1,7 @@
 import axios, { AxiosInstance, isAxiosError } from 'axios';
 import { getApiBaseUrl } from './apiBaseUrl';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 import { Appointment, AppointmentStatus, AppointmentType } from '@/types/appointments';
 import type { AppointmentHistoryPage, AppointmentHistoryTab } from '@/types/appointments';
 
@@ -216,6 +217,7 @@ class AppointmentsAPI {
     });
 
     attachCorrelationInterceptor(this.api);
+    attachAuthRefreshInterceptor(this.api);
   }
 
   async getUpcomingAppointments(): Promise<UpcomingAppointmentView[]> {

@@ -14,7 +14,7 @@ const mockUse = jest.fn();
 // before requiring the module under test.
 (axios.create as jest.Mock).mockReturnValue({
   get: mockGet,
-  interceptors: { request: { use: mockUse } },
+  interceptors: { request: { use: mockUse }, response: { use: jest.fn() } },
 });
 
 /* eslint-disable @typescript-eslint/no-require-imports */

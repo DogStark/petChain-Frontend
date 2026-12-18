@@ -123,6 +123,22 @@ const CSRF_COOKIE_NAME = 'csrf_token';
 const CSRF_HEADER_NAME = 'X-CSRF-Token';
 
 /**
+ * The backend's auth endpoints return `{ user, accessToken, refreshToken }`
+ * at the top level (see `AuthResponse`/`TwoFactorAuthResponse`). Normalise
+ * that shape into `AuthTokens`, or `null` when the payload carries no usable
+ * token pair.
+ */
+function tokensFromAuthResponse(data: {
+  accessToken?: unknown;
+  refreshToken?: unknown;
+}): AuthTokens | null {
+  if (typeof data?.accessToken === 'string' && typeof data?.refreshToken === 'string') {
+    return { accessToken: data.accessToken, refreshToken: data.refreshToken };
+  }
+  return null;
+}
+
+/**
  * Legacy localStorage keys that previously held bearer tokens. They are purged
  * on mount so existing sessions are migrated off JavaScript-readable storage.
  */
@@ -279,9 +295,20 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       error: null,
     }));
 
-    // Tokens are held only in memory for the lifetime of the tab. The durable
-    // session lives in an HttpOnly cookie set by the backend, which JavaScript
-    // cannot read. Never persist tokens to localStorage.
+    // Mirror the session into the legacy localStorage keys. The axios API
+    // modules read `authToken` for the bearer header, and the shared
+    // token-refresh interceptor reads `auth_tokens` to renew an expired
+    // session — both need these keys populated from login onwards.
+    if (tokens) {
+      try {
+        localStorage.setItem('auth_tokens', JSON.stringify(tokens));
+        localStorage.setItem('authToken', tokens.accessToken);
+        if (user) localStorage.setItem('auth_user', JSON.stringify(user));
+      } catch {
+        // localStorage unavailable (private mode) — in-memory session still works.
+      }
+    }
+
     setupTokenRefresh();
   };
 
@@ -342,7 +369,21 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
   const refreshTokens = useCallback(async (): Promise<boolean> => {
     const currentTokens = state.tokens;
-    if (!currentTokens?.refreshToken) {
+    // The shared axios refresh interceptor rotates the refresh token whenever
+    // it refreshes mid-request. Prefer the newest stored token over the one
+    // held in memory so a revoked token is never replayed (the backend
+    // rejects reused refresh tokens and would force a logout).
+    let refreshToken = currentTokens?.refreshToken;
+    try {
+      const stored = localStorage.getItem('auth_tokens');
+      const parsed = stored ? (JSON.parse(stored) as { refreshToken?: unknown }) : null;
+      if (typeof parsed?.refreshToken === 'string' && parsed.refreshToken) {
+        refreshToken = parsed.refreshToken;
+      }
+    } catch {
+      // localStorage unavailable or malformed — fall back to the in-memory token.
+    }
+    if (!refreshToken) {
       return false;
     }
 
@@ -356,7 +397,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       const response = await authFetch(`${API_BASE_URL}/auth/refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken: currentTokens.refreshToken }),
+        body: JSON.stringify({ refreshToken }),
         signal: anySignal([abortControllerRef.current.signal]),
       });
 
@@ -380,7 +421,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
       const newTokens: AuthTokens = {
         accessToken: data.accessToken,
-        refreshToken: data.refreshToken ?? currentTokens.refreshToken,
+        refreshToken: data.refreshToken ?? refreshToken,
       };
 
       setState((prev) => {
@@ -449,7 +490,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       }
 
       const data = await response.json();
-      setAuth(data.user, data.tokens);
+      setAuth(data.user, tokensFromAuthResponse(data));
       setState((prev) => ({ ...prev, isLoading: false }));
     } catch (error) {
       setState((prev) => ({
@@ -464,8 +505,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const loginWith2FA = async (email: string, password: string, totpToken: string) => {
     setState((prev) => ({ ...prev, isLoading: true, error: null }));
     try {
-      const data = await twoFactorAPI.verifyLogin(email, password, totpToken);
-      setAuth(data.user, data.tokens);
+      const data = await twoFactorAPI.verify(email, password, totpToken);
+      setAuth(data.user, tokensFromAuthResponse(data));
       setState((prev) => ({ ...prev, isLoading: false }));
     } catch (error) {
       setState((prev) => ({
@@ -480,8 +521,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const recoverWith2FA = async (email: string, password: string, backupCode: string) => {
     setState((prev) => ({ ...prev, isLoading: true, error: null }));
     try {
-      const data = await twoFactorAPI.recoverLogin(email, password, backupCode);
-      setAuth(data.user, data.tokens);
+      const data = await twoFactorAPI.recover(email, password, backupCode);
+      setAuth(data.user, tokensFromAuthResponse(data));
       setState((prev) => ({ ...prev, isLoading: false }));
     } catch (error) {
       setState((prev) => ({

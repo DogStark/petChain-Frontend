@@ -2,6 +2,7 @@ import axios from 'axios';
 import { getApiBaseUrl } from './apiBaseUrl';
 import { LabResultItem, LabReport } from '@/types/lab-results';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 
 function client() {
   const api = axios.create({ baseURL: getApiBaseUrl(), withCredentials: true });
@@ -13,6 +14,7 @@ function client() {
     return config;
   });
   attachCorrelationInterceptor(api);
+  attachAuthRefreshInterceptor(api);
   return api;
 }
 
