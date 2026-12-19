@@ -50,60 +50,41 @@ Example entry:
 
 ## Reporting a Vulnerability
 
-We take security vulnerabilities seriously. Please follow these steps:
+If you discover a security vulnerability, please report it responsibly by emailing the maintainers rather than opening a public issue. We aim to acknowledge reports within 48 hours.
 
-### 🔒 Private Disclosure
+## Zero-Knowledge Proof (ZKP) Flow
 
-**DO NOT** create a public GitHub issue for security vulnerabilities.
+This project uses zero-knowledge proofs to protect sensitive appointment and identity data. The full scheme, sequence diagram, protected fields, and a local demo command are documented in [`docs/ZKP.md`](docs/ZKP.md).
 
-Instead, please:
+### Summary
 
-1. **Email**: Send details to security@petchain.com
-2. **Telegram**: Contact [@llins_x](https://t.me/llins_x) privately
-3. **Include**:
-   - Description of the vulnerability
-   - Steps to reproduce
-   - Potential impact
-   - Suggested fix (if any)
+- **Circuit**: The ZKP circuit encodes the appointment/eligibility constraints (e.g., valid slot, authorized participant, non-revoked credential) without revealing the underlying private inputs.
+- **Prover**: Runs client-side (or in the backend prover service) to generate a proof from private witness data and public inputs.
+- **Verifier**: Verifies proofs on-chain via a Stellar smart contract, checking the proof against the public inputs before accepting state transitions.
 
-### 📋 What to Include
+### ZKP-Protected Data Fields
 
-- **Component**: Frontend, Backend, or Smart Contracts
-- **Severity**: Critical, High, Medium, Low
-- **Attack Vector**: Network, Local, Physical
-- **Proof of Concept**: Code or screenshots
+The following fields are treated as private witness inputs and are never revealed on-chain or in proof metadata:
 
-### ⏱️ Response Timeline
+- Patient/participant identity attributes (name, contact details, identifiers)
+- Credential/eligibility secrets
+- Appointment private notes and reason-for-visit
+- Any field marked `private` in the appointment payload schema
 
-- **Acknowledgment**: Within 24 hours
-- **Initial Assessment**: Within 72 hours  
-- **Status Updates**: Weekly until resolved
-- **Fix Timeline**: Based on severity
-  - Critical: 1-7 days
-  - High: 7-30 days
-  - Medium: 30-90 days
-  - Low: 90+ days
+### Local Proof Generation Demo
 
-### 🏆 Recognition
+To generate and verify a proof locally for testing:
 
-We appreciate security researchers and will:
-- Credit you in our security advisories (if desired)
-- Add you to our Hall of Fame
-- Consider bug bounties for significant findings
+```bash
+# From the repository root
+npm run zkp:demo
+```
 
-### 🛡️ Security Best Practices
+See `docs/ZKP.md` for prerequisites, expected output, and verification steps.
 
-**For Contributors:**
-- Never commit secrets or API keys
-- Use environment variables for sensitive data
-- Follow OWASP security guidelines
-- Keep dependencies updated
-- Use TypeScript strict mode
-- Validate all inputs
-- Implement proper authentication
-- Use HTTPS in production
-- Keep emergency QR scan analytics minimized: no raw IPs, no precise coordinates, no contact details, no user identifiers in analytics payloads
-- Only store coarse, consented location fields (for example country/region) when explicitly granted, and keep analytics retention bounded to 30 days
+## Supported Versions
+
+Security fixes are applied to the latest release on the default branch.
 
 ### 🔐 Authorization model (admin access)
 
