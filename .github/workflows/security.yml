@@ -40,6 +40,9 @@ jobs:
   frontend-security-audit:
     name: Frontend Security Audit
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -49,6 +52,7 @@ jobs:
         with:
           node-version: 20
           cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install frontend dependencies
         run: npm ci
@@ -141,3 +145,101 @@ jobs:
 
       - name: Run backend dependency audit
         run: npm run security:audit
+
+  dependency-vulnerability-scan:
+    name: Dependency Vulnerability Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Audit frontend dependencies
+        id: frontend-audit
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          npm audit --audit-level=high --json > ../frontend-audit.json || true
+          node -e '
+            const fs = require("fs");
+            const report = JSON.parse(fs.readFileSync("../frontend-audit.json", "utf8"));
+            const allowlist = JSON.parse(fs.readFileSync("../.github/audit-allowlist.json", "utf8"));
+            const allowed = new Set((allowlist.advisories || []).map((a) => a.id));
+            const vulns = report.vulnerabilities || {};
+            const blocking = [];
+            for (const [name, info] of Object.entries(vulns)) {
+              if (info.severity !== "high" && info.severity !== "critical") continue;
+              const ids = (info.via || []).map((v) => (typeof v === "object" ? v.source || v.url : v));
+              const isAllowed = ids.length > 0 && ids.every((id) => allowed.has(id));
+              if (!isAllowed) blocking.push(`${name} (${info.severity})`);
+            }
+            if (blocking.length > 0) {
+              console.error("::error::Frontend high/critical vulnerabilities: " + blocking.join(", "));
+              process.exit(1);
+            }
+            console.log("Frontend audit passed (no unallowlisted high/critical vulnerabilities).");
+          '
+
+      - name: Audit backend dependencies
+        id: backend-audit
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          npm audit --audit-level=high --json > ../backend-audit.json || true
+          node -e '
+            const fs = require("fs");
+            const report = JSON.parse(fs.readFileSync("../backend-audit.json", "utf8"));
+            const allowlist = JSON.parse(fs.readFileSync("../.github/audit-allowlist.json", "utf8"));
+            const allowed = new Set((allowlist.advisories || []).map((a) => a.id));
+            const vulns = report.vulnerabilities || {};
+            const blocking = [];
+            for (const [name, info] of Object.entries(vulns)) {
+              if (info.severity !== "high" && info.severity !== "critical") continue;
+              const ids = (info.via || []).map((v) => (typeof v === "object" ? v.source || v.url : v));
+              const isAllowed = ids.length > 0 && ids.every((id) => allowed.has(id));
+              if (!isAllowed) blocking.push(`${name} (${info.severity})`);
+            }
+            if (blocking.length > 0) {
+              console.error("::error::Backend high/critical vulnerabilities: " + blocking.join(", "));
+              process.exit(1);
+            }
+            console.log("Backend audit passed (no unallowlisted high/critical vulnerabilities).");
+          '
+
+      - name: Report weekly scan to security channel
+        if: github.event_name == 'schedule'
+        env:
+          SECURITY_WEBHOOK_URL: ${{ secrets.SECURITY_CHANNEL_WEBHOOK_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SECURITY_WEBHOOK_URL:-}" ]; then
+            echo "::warning::SECURITY_CHANNEL_WEBHOOK_URL secret is not configured; skipping notification."
+            exit 0
+          fi
+          node -e '
+            const fs = require("fs");
+            const fe = JSON.parse(fs.readFileSync("frontend-audit.json", "utf8"));
+            const be = JSON.parse(fs.readFileSync("backend-audit.json", "utf8"));
+            const summarize = (label, report) => {
+              const meta = report.metadata && report.metadata.vulnerabilities ? report.metadata.vulnerabilities : {};
+              return `${label}: critical=${meta.critical || 0}, high=${meta.high || 0}, moderate=${meta.moderate || 0}, low=${meta.low || 0}`;
+            };
+            const text = ["Weekly dependency vulnerability scan", summarize("Frontend", fe), summarize("Backend", be)].join("\n");
+            fetch(process.env.SECURITY_WEBHOOK_URL, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ text }),
+            }).then((res) => {
+              if (!res.ok) {
+                console.error("::error::Failed to post to security channel: " + res.status);
+                process.exit(1);
+              }
+            }).catch((err) => {
+              console.error("::error::Failed to post to security channel: " + err.message);
+              process.exit(1);
+            });
+          '

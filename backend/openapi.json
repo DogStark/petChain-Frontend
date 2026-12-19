@@ -57,8 +57,209 @@
               }
             }
           },
+          "403": {
+            "description": "Forbidden: caller is not allowed to export this wallet",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
           "404": {
             "description": "Wallet not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/medical-records/data-quality": {
+      "get": {
+        "summary": "List incomplete medical records in the data-quality queue",
+        "description": "Returns medical records flagged as missing required fields (e.g. a vaccination without a batch number or a lab result without a reference range) so an admin or vet can review and complete them.",
+        "operationId": "listDataQualityRecords",
+        "tags": ["medical-records"],
+        "responses": {
+          "200": {
+            "description": "Data-quality queue retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataQualityQueueResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - admin or vet role required",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/medical-records/data-quality/{recordId}/dismiss": {
+      "post": {
+        "summary": "Dismiss a record from the data-quality queue",
+        "description": "Removes an incomplete medical record from the data-quality queue and records the reason for dismissal.",
+        "operationId": "dismissDataQualityRecord",
+        "tags": ["medical-records"],
+        "parameters": [
+          {
+            "name": "recordId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Identifier of the medical record to dismiss"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DataQualityDismissRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Record dismissed from the data-quality queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataQualityItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dismissal reason is required",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - admin or vet role required",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "Medical record not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pets/{petId}/sharing/{userId}/role": {
+      "put": {
+        "summary": "Assign a role to a shared household member for a pet",
+        "description": "Updates the granular permissions granted to a shared household member for a specific pet. Supported roles are Viewer, Editor, and Admin. The change takes effect immediately and an audit log entry is recorded for each change.",
+        "operationId": "updatePetSharingRole",
+        "tags": ["pets", "sharing"],
+        "parameters": [
+          {
+            "name": "petId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Identifier of the pet"
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Identifier of the shared household member"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PetSharingRoleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Role updated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PetSharingRoleResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid role or request payload",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the pet owner can manage sharing roles",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "Pet or shared user not found",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -99,6 +300,120 @@
           "warning": {
             "type": "string",
             "description": "Security warning reminding the user to store the exported keystore file securely"
+          }
+        }
+      },
+      "PetSharingRoleRequest": {
+        "type": "object",
+        "required": ["role"],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": ["Viewer", "Editor", "Admin"],
+            "description": "Role assigned to the shared household member for this pet"
+          },
+          "permissions": {
+            "type": "object",
+            "description": "Optional granular permission overrides for the role",
+            "properties": {
+              "viewOnly": { "type": "boolean" },
+              "editMedical": { "type": "boolean" },
+              "editAppointments": { "type": "boolean" },
+              "manageWallet": { "type": "boolean" }
+            }
+          }
+        }
+      },
+      "PetSharingRoleResponse": {
+        "type": "object",
+        "required": ["petId", "userId", "role", "auditLogId"],
+        "properties": {
+          "petId": { "type": "string" },
+          "userId": { "type": "string" },
+          "role": {
+            "type": "string",
+            "enum": ["Viewer", "Editor", "Admin"]
+          },
+          "permissions": {
+            "type": "object",
+            "properties": {
+              "viewOnly": { "type": "boolean" },
+              "editMedical": { "type": "boolean" },
+              "editAppointments": { "type": "boolean" },
+              "manageWallet": { "type": "boolean" }
+            }
+          },
+          "auditLogId": {
+            "type": "string",
+            "description": "Identifier of the audit log entry created for this role change"
+          }
+        }
+      },
+      "DataQualityItem": {
+        "type": "object",
+        "required": ["recordId", "recordType", "missingFields", "editUrl"],
+        "properties": {
+          "recordId": {
+            "type": "string",
+            "description": "Identifier of the incomplete medical record"
+          },
+          "recordType": {
+            "type": "string",
+            "description": "Type of medical record (e.g. vaccination, lab_result)"
+          },
+          "missingFields": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Names of the required fields that are missing from the record"
+          },
+          "editUrl": {
+            "type": "string",
+            "description": "Link to the edit form for completing the record"
+          },
+          "dismissed": {
+            "type": "boolean",
+            "description": "Whether the record has been dismissed from the queue"
+          },
+          "dismissReason": {
+            "type": "string",
+            "description": "Reason recorded when the record was dismissed"
+          }
+        }
+      },
+      "DataQualityQueueResponse": {
+        "type": "object",
+        "required": ["items", "count"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/DataQualityItem" }
+          },
+          "count": {
+            "type": "integer",
+            "description": "Number of incomplete records in the queue, used for the vet dashboard badge"
+          }
+        }
+      },
+      "DataQualityDismissRequest": {
+        "type": "object",
+        "required": ["reason"],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Reason for dismissing the record from the data-quality queue"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["message"],
+        "properties": {
+          "message": { "type": "string" }
+        }
+      }
+    }
+  }
+}
           }
         }
       },

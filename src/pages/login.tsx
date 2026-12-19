@@ -80,6 +80,13 @@ export default function LoginPage() {
   const { login, loginWith2FA, recoverWith2FA } = useAuth();
   const router = useRouter();
 
+  // Surface the reason when the session ended unexpectedly (e.g. the token
+  // refresh failed and the API layer redirected here). Derived during render
+  // so no effect is needed to sync the query string into state.
+  const queryError = Array.isArray(router.query.error) ? router.query.error[0] : router.query.error;
+  const displayError =
+    error || (queryError === 'session_expired' ? 'Your session has expired. Please sign in again.' : '');
+
   const getRedirectTarget = () => {
     const next = router.query.next;
     const candidate = Array.isArray(next) ? next[0] : next;
@@ -179,7 +186,7 @@ export default function LoginPage() {
             required
           />
 
-          {error && (
+          {displayError && (
             <div
               role="alert"
               className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700 flex items-start gap-2"
@@ -187,7 +194,7 @@ export default function LoginPage() {
               <svg className="w-4 h-4 mt-0.5 shrink-0" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12 2a10 10 0 100 20A10 10 0 0012 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z" />
               </svg>
-              {error}
+              {displayError}
             </div>
           )}
 

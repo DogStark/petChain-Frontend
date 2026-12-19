@@ -11,6 +11,7 @@ interface CareSetupChecklistProps {
   petId: string;
   petName: string;
   createdAt?: string;
+  onVaccinationsChange?: (records: VaccinationRecord[]) => void;
 }
 
 interface CareSetupStep {
@@ -38,6 +39,7 @@ export default function CareSetupChecklist({
   petId,
   petName,
   createdAt,
+  onVaccinationsChange,
 }: CareSetupChecklistProps) {
   const [emergencyInfo, setEmergencyInfo] = useState<PetEmergencyInfo | null>(null);
   const [vaccinations, setVaccinations] = useState<VaccinationRecord[]>([]);
@@ -67,6 +69,7 @@ export default function CareSetupChecklist({
       ]);
       setEmergencyInfo(emergency);
       setVaccinations(records);
+      onVaccinationsChange?.(records);
       setHasUpcomingAppointment(
         appointments.some(
           ({ appointment }) =>
@@ -80,7 +83,7 @@ export default function CareSetupChecklist({
     } finally {
       setIsLoading(false);
     }
-  }, [petId]);
+  }, [petId, onVaccinationsChange]);
 
   useEffect(() => {
     void loadChecklist();
@@ -383,7 +386,6 @@ export default function CareSetupChecklist({
             <p className="mt-4 text-sm font-medium text-green-800" role="status">
               Care setup is complete. All four items are confirmed in saved records.
             </p>
-          )}
           )}
         </>
       )}

@@ -1,6 +1,12 @@
 'use client';
 
-import React, { Component, ErrorInfo, ReactNode } from 'react';
+'use client';
+
+import React, { Component, ErrorInfo, ReactNode, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import './globals.css';
+
+const RTL_LOCALES = ['ar', 'he', 'fa', 'ur'];
 
 interface RouteErrorBoundaryProps {
   children: ReactNode;
@@ -112,9 +118,19 @@ class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, RouteErrorBo
 }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
+  const { i18n } = useTranslation();
+  const locale = i18n?.language || 'en';
+  const isRtl = RTL_LOCALES.includes(locale.split('-')[0]);
+
+  useEffect(() => {
+    const dir = isRtl ? 'rtl' : 'ltr';
+    document.documentElement.setAttribute('dir', dir);
+    document.documentElement.setAttribute('lang', locale);
+  }, [isRtl, locale]);
+
   return (
-    <html lang="en">
-      <body>
+    <html lang={locale} dir={isRtl ? 'rtl' : 'ltr'}>
+      <body className={isRtl ? 'rtl' : 'ltr'}>
         <RouteErrorBoundary>{children}</RouteErrorBoundary>
       </body>
     </html>

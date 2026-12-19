@@ -30,6 +30,9 @@ const ApiUsageChart = dynamic(() => import('../components/analytics/ApiUsageChar
 const FinancialReportChart = dynamic(() => import('../components/analytics/FinancialReportChart'), {
   ssr: false,
 });
+const GeographicHeatmap = dynamic(() => import('../components/analytics/GeographicHeatmap'), {
+  ssr: false,
+});
 
 interface AnalyticsData {
   engagementData: { date: string; activeUsers: number; newSignups: number }[];
@@ -477,6 +480,10 @@ const AnalyticsPage = () => {
               columns={['Region', 'Users', 'Pets']}
               rows={geoData.map((entry) => [entry.region, entry.users, entry.pets ?? 0])}
             />
+          </section>
+
+          <section className="lg:col-span-12" aria-label="Geographic health heatmap">
+            <GeographicHeatmap />
           </section>
 
           <section className="lg:col-span-12" aria-label="Financial report analytics">

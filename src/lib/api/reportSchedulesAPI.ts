@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { getApiBaseUrl } from './apiBaseUrl';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 
 export type ScheduledReportType = 'activity' | 'financial' | 'health' | 'usage';
 export type ReportScheduleFrequency = 'daily' | 'weekly' | 'monthly';
@@ -27,6 +28,7 @@ const api = axios.create({
 });
 
 attachCorrelationInterceptor(api);
+attachAuthRefreshInterceptor(api);
 
 export const reportSchedulesAPI = {
   async list(): Promise<ReportSchedule[]> {
