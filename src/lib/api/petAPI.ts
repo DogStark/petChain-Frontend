@@ -4,6 +4,7 @@ import { getApiBaseUrl } from './apiBaseUrl';
 import { projectEmergencyProfile } from '@/utils/emergencyProjection';
 import { ApiError } from '../apiError';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -82,7 +83,9 @@ class PetAPI {
     });
 
     attachCorrelationInterceptor(this.api);
+    attachAuthRefreshInterceptor(this.api);
     attachCorrelationInterceptor(this.breedsApi);
+    attachAuthRefreshInterceptor(this.breedsApi);
   }
 
   async getBreeds(species: string, signal?: AbortSignal): Promise<Breed[]> {

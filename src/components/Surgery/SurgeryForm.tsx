@@ -1,5 +1,12 @@
 import React, { useState, useCallback } from 'react';
-import { Surgery, CreateSurgeryDto, SurgeryStatus } from '../../lib/api/surgeryAPI';
+import {
+  Surgery,
+  CreateSurgeryDto,
+  SurgeryStatus,
+  SurgeryChecklist,
+  SurgeryChecklistItem,
+  surgeryAPI,
+} from '../../lib/api/surgeryAPI';
 import {
   validateNotFuture,
   validateAfterBirth,
@@ -16,12 +23,36 @@ interface SurgeryFormProps {
   onCancel: () => void;
 }
 
-import {
-  validateNotFuture,
-  validateAfterBirth,
-  validateDateOrdering,
-} from '../../lib/validation/dateValidation';
-import { useAnnouncement } from '@/hooks/useAnnouncement';
+type ChecklistSection = keyof SurgeryChecklist;
+
+const DEFAULT_CHECKLIST: SurgeryChecklist = {
+  preOp: [
+    { id: 'pre-fasting', label: 'Fasting instructions given', completed: false },
+    { id: 'pre-bloodwork', label: 'Pre-op bloodwork reviewed', completed: false },
+    { id: 'pre-consent', label: 'Owner consent signed', completed: false },
+    { id: 'pre-meds', label: 'Home medications reviewed', completed: false },
+  ],
+  postOp: [
+    { id: 'post-pain', label: 'Pain medication dispensed', completed: false },
+    { id: 'post-wound', label: 'Wound/incision checked', completed: false },
+    { id: 'post-followup', label: 'Follow-up appointment scheduled', completed: false },
+    { id: 'post-activity', label: 'Activity restrictions explained', completed: false },
+  ],
+};
+
+const CHECKLIST_SECTIONS: Array<{ key: ChecklistSection; title: string }> = [
+  { key: 'preOp', title: 'Pre-Op Checklist' },
+  { key: 'postOp', title: 'Post-Op Checklist' },
+];
+
+export const SurgeryForm: React.FC<SurgeryFormProps> = ({
+  surgery,
+  petId,
+  petDateOfBirth,
+  onSubmit,
+  onCancel,
+}) => {
+  const { announce } = useAnnouncement();
   const [formData, setFormData] = useState<CreateSurgeryDto>({
     petId: surgery?.petId || petId,
     surgeryType: surgery?.surgeryType || '',
@@ -33,9 +64,32 @@ import { useAnnouncement } from '@/hooks/useAnnouncement';
     complications: surgery?.complications || [],
     recoveryTimeline: surgery?.recoveryTimeline || { expectedDays: 0, milestones: [] },
   });
+  const [checklist, setChecklist] = useState<SurgeryChecklist>(
+    surgery?.checklist || DEFAULT_CHECKLIST,
+  );
   const [photos, setPhotos] = useState<File[]>([]);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const toggleChecklistItem = async (section: ChecklistSection, itemId: string) => {
+    const previous = checklist;
+    const next: SurgeryChecklist = {
+      ...previous,
+      [section]: previous[section].map((item: SurgeryChecklistItem) =>
+        item.id === itemId ? { ...item, completed: !item.completed } : item,
+      ),
+    };
+    setChecklist(next);
+
+    // New (unsaved) surgeries keep checklist state locally and send it on submit.
+    if (!surgery) return;
+    try {
+      await surgeryAPI.updateChecklist(surgery.id, next);
+    } catch {
+      setChecklist(previous);
+      announce('Failed to save checklist.', 'error');
+    }
+  };
 
   const validate = useCallback((): boolean => {
     const next: Record<string, string> = {};
@@ -64,7 +118,7 @@ import { useAnnouncement } from '@/hooks/useAnnouncement';
     }
     setLoading(true);
     try {
-      await onSubmit(formData, photos);
+      await onSubmit({ ...formData, checklist }, photos);
       announce('Surgery record saved successfully.', 'success');
     } catch {
       announce('Failed to save surgery record.', 'error');
@@ -191,6 +245,33 @@ import { useAnnouncement } from '@/hooks/useAnnouncement';
             }
           />
         </div>
+      </div>
+
+      <div className={styles.checklists}>
+        <div className={styles.noPrint}>
+          <button type="button" onClick={() => window.print()}>
+            Print Checklists
+          </button>
+        </div>
+        {CHECKLIST_SECTIONS.map(({ key, title }) => (
+          <section key={key} className={styles.section} aria-labelledby={`${key}-heading`}>
+            <h3 id={`${key}-heading`}>{title}</h3>
+            <ul className={styles.checklist}>
+              {checklist[key].map((item) => (
+                <li key={item.id}>
+                  <label className={styles.checkItem}>
+                    <input
+                      type="checkbox"
+                      checked={item.completed}
+                      onChange={() => toggleChecklistItem(key, item.id)}
+                    />
+                    <span>{item.label}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
 
       <div className={styles.field}>
