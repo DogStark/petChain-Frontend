@@ -1,6 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 import { getApiBaseUrl } from './apiBaseUrl';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 
 export enum SurgeryStatus {
   SCHEDULED = 'scheduled',
@@ -78,6 +79,7 @@ class SurgeryAPI {
     });
 
     attachCorrelationInterceptor(this.api);
+    attachAuthRefreshInterceptor(this.api);
   }
 
   async create(data: CreateSurgeryDto, photos?: File[]): Promise<Surgery> {

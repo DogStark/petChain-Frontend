@@ -1,6 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 import { getApiBaseUrl } from './apiBaseUrl';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 import { parseBlobError } from './errorUtils';
 
 async function parseUserBlobError(error: import('axios').AxiosError<unknown>): Promise<never> {
@@ -179,6 +180,7 @@ class UserManagementAPI {
     });
 
     attachCorrelationInterceptor(this.api);
+    attachAuthRefreshInterceptor(this.api);
 
     this.api.interceptors.response.use((r) => r, parseUserBlobError);
   }
@@ -233,6 +235,7 @@ class UserManagementAPI {
       withCredentials: true,
     });
     attachCorrelationInterceptor(uploadsApi);
+    attachAuthRefreshInterceptor(uploadsApi);
 
     const token = this.getAccessToken();
     if (token) {

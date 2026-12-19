@@ -1,6 +1,8 @@
 import type { AxiosInstance } from 'axios';
 import axios from 'axios';
 
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
+
 /**
  * Client for the personal-data access decision that gates unmasked analytics
  * exports. The frontend only *asks*; the backend owns authorization and
@@ -54,6 +56,8 @@ class ExportAccessAPI {
       }
       return config;
     });
+
+    attachAuthRefreshInterceptor(this.api);
   }
 
   /**

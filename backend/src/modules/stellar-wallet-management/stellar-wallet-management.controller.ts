@@ -17,6 +17,7 @@ import { PrepareTransactionDto } from './dto/prepare-transaction.dto';
 import { SignTransactionDto } from './dto/sign-transaction.dto';
 import { RecoverWalletDto } from './dto/backup.dto';
 import { SwitchNetworkDto } from './dto/switch-network.dto';
+import { MergeAccountsDto } from './dto/merge-accounts.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { Request } from 'express';
 
@@ -185,5 +186,22 @@ export class StellarWalletManagementController {
       throw new BadRequestException('Friendbot funding only works on TESTNET');
     }
     return this.service.fundTestnet(wallet.publicKey);
+  }
+
+  /**
+   * Merge a source Stellar account into a destination account (AccountMerge).
+   * Closes the source account on-chain and removes it from the wallet list.
+   */
+  @Post('merge')
+  async mergeAccounts(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: MergeAccountsDto,
+  ) {
+    const userId = req.user.sub;
+    return this.service.mergeAccounts(
+      userId,
+      dto.sourceAccount,
+      dto.destinationAccount,
+    );
   }
 }
