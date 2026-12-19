@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 
 const TOUR_STORAGE_KEY = 'pawchain_onboarding_tour_v1';
+const PET_VISIBILITY_STORAGE_KEY = 'pawchain_pet_visibility_v1';
 
 interface TourStep {
   id: string;
@@ -52,6 +53,19 @@ interface TourState {
   stepIndex: number;
 }
 
+interface CareEvent {
+  id: string;
+  petId: string;
+  petName: string;
+  title: string;
+  dueDate: string;
+  href: string;
+}
+
+interface PetVisibility {
+  hiddenPetIds?: string[];
+}
+
 function readTourState(): TourState {
   if (typeof window === 'undefined') {
     return { completed: false, stepIndex: 0 };
@@ -78,10 +92,36 @@ function writeTourState(state: TourState) {
   }
 }
 
+function readHiddenPetIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(PET_VISIBILITY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as PetVisibility;
+    return Array.isArray(parsed.hiddenPetIds) ? parsed.hiddenPetIds : [];
+  } catch {
+    return [];
+  }
+}
+
+function startOfDay(date: Date): Date {
+  const copy = new Date(date);
+  copy.setHours(0, 0, 0, 0);
+  return copy;
+}
+
+function addDays(date: Date, days: number): Date {
+  const copy = new Date(date);
+  copy.setDate(copy.getDate() + days);
+  return copy;
+}
+
 export default function DashboardPage() {
   const [tourOpen, setTourOpen] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
   const [completed, setCompleted] = useState(false);
+  const [careEvents, setCareEvents] = useState<CareEvent[]>([]);
+  const [hiddenPetIds, setHiddenPetIds] = useState<string[]>([]);
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -91,6 +131,27 @@ export default function DashboardPage() {
     if (!state.completed) {
       setTourOpen(true);
     }
+  }, []);
+
+  useEffect(() => {
+    setHiddenPetIds(readHiddenPetIds());
+    let cancelled = false;
+    const loadEvents = async () => {
+      try {
+        const response = await fetch('/api/care-events');
+        if (!response.ok) return;
+        const data = (await response.json()) as CareEvent[];
+        if (!cancelled && Array.isArray(data)) {
+          setCareEvents(data);
+        }
+      } catch {
+        // Ignore fetch failures; widget falls back to empty state.
+      }
+    };
+    void loadEvents();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const currentStep = TOUR_STEPS[stepIndex];
@@ -155,6 +216,67 @@ export default function DashboardPage() {
     [stepIndex],
   );
 
+  const workload = useMemo(() => {
+    const hidden = new Set(hiddenPetIds);
+    const today = startOfDay(new Date());
+    const weekEnd = addDays(today, 7);
+    const overdue: CareEvent[] = [];
+    const dueToday: CareEvent[] = [];
+    const upcoming: CareEvent[] = [];
+
+    for (const event of careEvents) {
+      if (hidden.has(event.petId)) continue;
+      const due = startOfDay(new Date(event.dueDate));
+      if (Number.isNaN(due.getTime())) continue;
+      if (due < today) {
+        overdue.push(event);
+      } else if (due.getTime() === today.getTime()) {
+        dueToday.push(event);
+      } else if (due <= weekEnd) {
+        upcoming.push(event);
+      }
+    }
+
+    const byDate = (a: CareEvent, b: CareEvent) =>
+      new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime();
+    overdue.sort(byDate);
+    dueToday.sort(byDate);
+    upcoming.sort(byDate);
+
+    return { overdue, dueToday, upcoming };
+  }, [careEvents, hiddenPetIds]);
+
+  const hasWorkload =
+    workload.overdue.length > 0 ||
+    workload.dueToday.length > 0 ||
+    workload.upcoming.length > 0;
+
+  const renderEventGroup = (label: string, events: CareEvent[], tone: string) => {
+    if (events.length === 0) return null;
+    return (
+      <div className="mt-4">
+        <h3 className={`text-sm font-medium ${tone}`}>{label}</h3>
+        <ul className="mt-2 divide-y rounded-md border">
+          {events.map((event) => (
+            <li key={event.id}>
+              <Link
+                href={event.href}
+                className="flex items-center justify-between px-3 py-2 text-sm hover:bg-gray-50"
+              >
+                <span>
+                  <span className="font-medium">{event.petName}</span> · {event.title}
+                </span>
+                <span className="text-gray-500">
+                  {new Date(event.dueDate).toLocaleDateString()}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  };
+
   return (
     <main className="mx-auto max-w-5xl px-4 py-8">
       <div className="flex items-center justify-between">
@@ -192,6 +314,24 @@ export default function DashboardPage() {
           <h2 className="font-medium">Wallet</h2>
           <p className="text-sm text-gray-600">Optionally link a wallet.</p>
         </Link>
+      </section>
+
+      <section className="mt-6 rounded-lg border p-4">
+        <h2 className="font-medium">Care workload</h2>
+        <p className="text-sm text-gray-600">
+          Upcoming care tasks across all your pets.
+        </p>
+        {hasWorkload ? (
+          <>
+            {renderEventGroup('Overdue', workload.overdue, 'text-red-600')}
+            {renderEventGroup('Due today', workload.dueToday, 'text-amber-600')}
+            {renderEventGroup('Upcoming (next 7 days)', workload.upcoming, 'text-blue-600')}
+          </>
+        ) : (
+          <p className="mt-4 text-sm text-gray-500">
+            Nothing is due right now. You’re all caught up!
+          </p>
+        )}
       </section>
 
       {tourOpen && currentStep && (
@@ -244,7 +384,7 @@ export default function DashboardPage() {
                   type="button"
                   onClick={goBack}
                   disabled={stepIndex === 0}
-                  className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-40"
+                  className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
                 >
                   Back
                 </button>
@@ -253,7 +393,7 @@ export default function DashboardPage() {
                   onClick={goNext}
                   className="rounded-md bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700"
                 >
-                  {stepIndex === TOUR_STEPS.length - 1 ? 'Finish' : 'Next'}
+                  {stepIndex >= TOUR_STEPS.length - 1 ? 'Finish' : 'Next'}
                 </button>
               </div>
             </div>
