@@ -17,6 +17,7 @@ export interface VaccinationRecord {
   nextDueDate?: string;
   administeredBy?: string;
   notes?: string;
+  encrypted?: boolean;
 }
 
 export interface SurgeryRecord {
@@ -25,6 +26,7 @@ export interface SurgeryRecord {
   surgeon?: string;
   clinic?: string;
   notes?: string;
+  encrypted?: boolean;
 }
 
 export interface AllergyRecord {
@@ -32,6 +34,7 @@ export interface AllergyRecord {
   reaction?: string;
   severity?: string;
   diagnosedDate?: string;
+  encrypted?: boolean;
 }
 
 export interface MedicationRecord {
@@ -41,6 +44,7 @@ export interface MedicationRecord {
   startDate?: string;
   endDate?: string;
   prescribedBy?: string;
+  encrypted?: boolean;
 }
 
 export interface EmergencyContact {
@@ -93,6 +97,8 @@ const CSV_SECTIONS: Array<{
   },
 ];
 
+const ENCRYPTED_PLACEHOLDER = '[Encrypted note - decryption key required]';
+
 function escapeCsvValue(value: unknown): string {
   if (value === null || value === undefined) return '';
   const str = String(value);
@@ -114,6 +120,19 @@ function escapeHtml(value: unknown): string {
 
 function sanitizeFilename(name: string): string {
   return name.replace(/[^a-z0-9-_]+/gi, '_').replace(/^_+|_+$/g, '') || 'pet';
+}
+
+/**
+ * Encrypted notes are stored as ciphertext and must never be rendered in
+ * plaintext exports. Replace their content with a placeholder so the export
+ * does not leak sensitive data or expose raw ciphertext.
+ */
+function redactEncryptedRow(row: Record<string, unknown>): Record<string, unknown> {
+  if (!row.encrypted) return row;
+  const redacted: Record<string, unknown> = { ...row };
+  if ('notes' in redacted) redacted.notes = ENCRYPTED_PLACEHOLDER;
+  if ('reaction' in redacted) redacted.reaction = ENCRYPTED_PLACEHOLDER;
+  return redacted;
 }
 
 /**
@@ -144,7 +163,8 @@ export function buildMedicalRecordsCsv(data: MedicalRecordsExportData): string {
     lines.push(section.columns.join(','));
     const rows = (data[section.key] as Array<Record<string, unknown>>) || [];
     for (const row of rows) {
-      lines.push(section.columns.map((col) => escapeCsvValue(row[col])).join(','));
+      const safeRow = redactEncryptedRow(row);
+      lines.push(section.columns.map((col) => escapeCsvValue(safeRow[col])).join(','));
     }
   }
 
@@ -161,10 +181,10 @@ export function buildMedicalRecordsHtml(data: MedicalRecordsExportData): string 
     const header = columns.map((c) => `<th>${escapeHtml(c)}</th>`).join('');
     const body = rows.length
       ? rows
-          .map(
-            (row) =>
-              `<tr>${columns.map((c) => `<td>${escapeHtml(row[c])}</td>`).join('')}</tr>`
-          )
+          .map((row) => {
+            const safeRow = redactEncryptedRow(row);
+            return `<tr>${columns.map((c) => `<td>${escapeHtml(safeRow[c])}</td>`).join('')}</tr>`;
+          })
           .join('')
       : `<tr><td colspan="${columns.length}">No records</td></tr>`;
     return `<section><h2>${escapeHtml(title)}</h2><table><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table></section>`;
