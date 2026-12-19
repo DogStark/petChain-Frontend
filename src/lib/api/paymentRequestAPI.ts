@@ -1,6 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 import { getApiBaseUrl } from './apiBaseUrl';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 import {
   PaymentRequest,
   CreatePaymentRequestInput,
@@ -34,6 +35,7 @@ class PaymentRequestAPI {
     });
 
     attachCorrelationInterceptor(this.api);
+    attachAuthRefreshInterceptor(this.api);
 
     this.api.interceptors.request.use((config) => {
       if (typeof window !== 'undefined') {

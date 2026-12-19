@@ -12,6 +12,37 @@ const nextConfig = {
       },
     ],
   },
+  experimental: {
+    // Split analytics chart modules into separate chunks so the /analytics
+    // route does not eagerly load every chart component in the initial bundle.
+    optimizePackageImports: ['recharts', 'chart.js', 'react-chartjs-2'],
+  },
+  webpack(config, { isServer }) {
+    if (!isServer) {
+      // Ensure dynamically imported analytics chart sections are emitted as
+      // their own async chunks rather than being merged into the initial bundle.
+      config.optimization = {
+        ...config.optimization,
+        splitChunks: {
+          ...(config.optimization && config.optimization.splitChunks),
+          chunks: 'all',
+          cacheGroups: {
+            ...((config.optimization &&
+              config.optimization.splitChunks &&
+              config.optimization.splitChunks.cacheGroups) || {}),
+            analyticsCharts: {
+              test: /[\\/]components[\\/]analytics[\\/]charts[\\/]/, 
+              name: false,
+              chunks: 'async',
+              enforce: true,
+              priority: 20,
+            },
+          },
+        },
+      };
+    }
+    return config;
+  },
   async headers() {
     return [
       {
@@ -22,43 +53,10 @@ const nextConfig = {
             key: 'X-Robots-Tag',
             value: 'noindex, noarchive, nosnippet, nofollow',
           },
-          {
-            key: 'Referrer-Policy',
-            value: 'no-referrer',
-          },
-          {
-            key: 'Cache-Control',
-            value: 'no-store, no-cache, must-revalidate, private, max-age=0',
-          },
-          {
-            key: 'Pragma',
-            value: 'no-cache',
-          },
-        ],
-      },
-      {
-        // Emergency profile detail routes (e.g. /p/:id) opened from QR codes.
-        source: '/p/:path*',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, noarchive, nosnippet, nofollow',
-          },
-          {
-            key: 'Referrer-Policy',
-            value: 'no-referrer',
-          },
-          {
-            key: 'Cache-Control',
-            value: 'no-store, no-cache, must-revalidate, private, max-age=0',
-          },
-          {
-            key: 'Pragma',
-            value: 'no-cache',
-          },
-        ],
-      },
-    ];
+        },
+      };
+    }
+    return config;
   },
 };
 

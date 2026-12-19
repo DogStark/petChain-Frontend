@@ -34,6 +34,7 @@ import { getApiBaseUrl } from './apiBaseUrl';
 import type { BackupData } from '../../types/wallet';
 
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 
 /** Server-side wallet registration record returned by the backend. */
 export interface ServerWallet {
@@ -87,6 +88,7 @@ class WalletManagementAPI {
     });
 
     attachCorrelationInterceptor(this.api);
+    attachAuthRefreshInterceptor(this.api);
   }
 
   /**

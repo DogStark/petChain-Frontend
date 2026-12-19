@@ -17,7 +17,8 @@ export type StellarWalletOperationType =
   | 'SUBMIT_TRANSACTION'
   | 'BACKUP_EXPORT'
   | 'RECOVERY'
-  | 'SWITCH_NETWORK';
+  | 'SWITCH_NETWORK'
+  | 'MERGE_ACCOUNT';
 
 @Entity('stellar_wallet_audit_logs')
 export class StellarWalletAuditLog {
