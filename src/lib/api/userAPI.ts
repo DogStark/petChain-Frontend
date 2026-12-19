@@ -127,6 +127,12 @@ export type UserProfileData = {
   [Field in UserProfileEditableField]-?: NonNullable<UserProfile[Field]>;
 };
 
+export interface SessionLocation {
+  city?: string;
+  region?: string;
+  country?: string;
+}
+
 export interface UserSession {
   id: string;
   userId: string;
@@ -134,6 +140,8 @@ export interface UserSession {
   deviceName?: string;
   ipAddress: string;
   userAgent: string;
+  /** Approximate location derived server-side from the IP address, when available. */
+  location?: SessionLocation;
   expiresAt: string;
   lastActivityAt?: string;
   isActive: boolean;
