@@ -5,6 +5,7 @@ import { PetPhotosManager } from '@/components/PetPhotos';
 import Avatar from '@/components/Avatar';
 import { EmergencyQR } from '@/components/Profile/EmergencyQR';
 import CareSetupChecklist from '@/components/Pets/CareSetupChecklist';
+import PetProfileCompleteness from '@/components/Pets/PetProfileCompleteness';
 import HealthScoreExplanation from '@/components/Pets/HealthScoreExplanation';
 import PetSharingSummary from '@/components/Pets/PetSharingSummary';
 import ResultsDashboard from '@/components/LabResults/ResultsDashboard';
@@ -19,6 +20,7 @@ import { calculatePetAge } from '@/utils/petAge';
 import { petAPI, type PetRecord, type PetUpsertPayload } from '@/lib/api/petAPI';
 import ZkpVaccinationProof from '@/components/ZkpVaccinationProof';
 import { vaccinationsAPI, type VaccinationRecord } from '@/lib/api/vaccinationsAPI';
+import { medicalRecordsAPI } from '@/lib/api/medicalRecordsAPI';
 import { zkpService, type ZkpProof } from '@/lib/zkp';
 import type { PetInsuranceDetails } from '@/types/pet';
 
@@ -65,6 +67,8 @@ export default function PetDetailPage() {
   const [proofLoading, setProofLoading] = useState(true);
   const [vaccinationError, setVaccinationError] = useState<string | null>(null);
   const [proofError, setProofError] = useState<string | null>(null);
+  const [photoCount, setPhotoCount] = useState(0);
+  const [medicalRecordCount, setMedicalRecordCount] = useState(0);
   const cardRef = useRef<HTMLDivElement>(null);
   const isNewPet = id === 'new';
 
@@ -112,6 +116,7 @@ export default function PetDetailPage() {
         const data: PetRecord = await res.json();
         if (cancelled) return;
         setPet(data);
+        setPhotoCount(data.photos?.length ?? 0);
         setInsuranceForm(data.insuranceDetails ?? {});
       } catch (err: unknown) {
         if (cancelled || (err instanceof Error && err.name === 'AbortError')) return;
@@ -161,6 +166,24 @@ export default function PetDetailPage() {
       })
       .finally(() => {
         if (!cancelled) setProofLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pet?.id]);
+
+  useEffect(() => {
+    if (!pet?.id) return;
+    let cancelled = false;
+
+    void medicalRecordsAPI.getByPetId(pet.id)
+      .then((records) => {
+        if (!cancelled) setMedicalRecordCount(records.length);
+      })
+      .catch(() => {
+        // Treated as "no medical history yet"; the completeness bar stays usable without it.
+        if (!cancelled) setMedicalRecordCount(0);
       });
 
     return () => {
@@ -315,7 +338,23 @@ export default function PetDetailPage() {
           </div>
         )}
 
-        <CareSetupChecklist petId={pet.id} petName={pet.name} createdAt={pet.createdAt} />
+        <PetProfileCompleteness
+          petName={pet.name}
+          photoCount={photoCount}
+          vaccinationCount={vaccinations.length}
+          medicalRecordCount={medicalRecordCount}
+          microchipNumber={pet.microchipNumber}
+          weight={pet.weight}
+          color={pet.color}
+          onEdit={() => setIsEditing(true)}
+        />
+
+        <CareSetupChecklist
+          petId={pet.id}
+          petName={pet.name}
+          createdAt={pet.createdAt}
+          onVaccinationsChange={setVaccinations}
+        />
 
         <section className={styles.section} aria-labelledby="pet-health-title">
           <h2 id="pet-health-title" className={styles.sectionTitle}>Health</h2>
@@ -328,7 +367,7 @@ export default function PetDetailPage() {
           </div>
         </section>
 
-        <section className={styles.section} aria-labelledby="vaccinations-title">
+        <section id="vaccinations" className={styles.section} aria-labelledby="vaccinations-title">
           <h2 id="vaccinations-title" className={styles.sectionTitle}>Vaccination records</h2>
           {vaccinationLoading ? (
             <p role="status">Loading vaccination records…</p>
@@ -437,8 +476,8 @@ export default function PetDetailPage() {
         </div>
 
         {/* Pet Photos Section */}
-        <div className={styles.section}>
-          <PetPhotosManager petId={pet.id} />
+        <div id="pet-photos" className={styles.section}>
+          <PetPhotosManager petId={pet.id} onPhotoCountChange={setPhotoCount} />
         </div>
 
         {/* Pet Documents Section */}
@@ -587,7 +626,6 @@ function getBreedName(breed: PetRecord['breed']): string {
   if (typeof breed === 'string') return breed;
   return breed?.name ?? '';
 }
-}
 
 function getAge(dateOfBirth: string): string | null {
   if (!dateOfBirth) return null;
@@ -615,9 +653,4 @@ function getDaysUntil(date: string): number | null {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   return Math.ceil((expiryDate.getTime() - today.getTime()) / (24 * 60 * 60 * 1000));
-}
-
-function capitalize(value: string): string {
-  if (!value) return '';
-  return value.charAt(0).toUpperCase() + value.slice(1);
 }
