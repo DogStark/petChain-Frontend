@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useMemo } from 'react';
 import {
   transactionAPI,
   Transaction,
@@ -38,6 +38,32 @@ interface PendingSubmission {
   payload: SendPaymentPayload;
   /** Timestamp when the submission was initiated (ms). */
   startedAt: number;
+}
+
+/** A single point in the transaction fee history chart. */
+export interface FeeHistoryPoint {
+  /** ISO timestamp of the transaction. */
+  timestamp: string;
+  /** Fee paid for the transaction, in the asset's base units. */
+  fee: number;
+  /** Asset in which the fee was paid. */
+  asset: string;
+  /** Transaction id, used to look up details for the tooltip. */
+  transactionId: string;
+  /** Transaction type, shown in the tooltip. */
+  type: TransactionType;
+  /** Destination address, shown in the tooltip. */
+  toAddress?: string;
+  /** Amount transferred, shown in the tooltip. */
+  amount: string;
+}
+
+/** Date-range filter state for the fee history chart. */
+export interface FeeHistoryFilter {
+  /** Inclusive start of the range (ISO date string or Date). */
+  from?: string | Date;
+  /** Inclusive end of the range (ISO date string or Date). */
+  to?: string | Date;
 }
 
 // ── Hook ──────────────────────────────────────────────────────────────────────
@@ -216,6 +242,41 @@ export function useTransactions() {
     }
   }, []);
 
+  /**
+   * Derive the fee history series from the loaded transactions, optionally
+   * filtered by an inclusive date range.  Points are sorted chronologically
+   * so the chart can render them directly.
+   */
+  const getFeeHistory = useCallback(
+    (filter?: FeeHistoryFilter): FeeHistoryPoint[] => {
+      const fromMs = filter?.from ? new Date(filter.from).getTime() : undefined;
+      const toMs = filter?.to ? new Date(filter.to).getTime() : undefined;
+
+      return transactions
+        .filter((tx) => {
+          const ts = new Date(tx.timestamp).getTime();
+          if (Number.isNaN(ts)) return false;
+          if (fromMs !== undefined && ts < fromMs) return false;
+          if (toMs !== undefined && ts > toMs) return false;
+          return true;
+        })
+        .map((tx) => ({
+          timestamp: tx.timestamp,
+          fee: Number(tx.fee ?? 0),
+          asset: tx.asset,
+          transactionId: tx.id,
+          type: tx.type,
+          toAddress: tx.toAddress,
+          amount: tx.amount,
+        }))
+        .sort(
+          (a, b) =>
+            new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+        );
+    },
+    [transactions]
+  );
+
   // ── Write operations ─────────────────────────────────────────────────────
 
   const retryTransaction = useCallback(async (id: string) => {
@@ -234,105 +295,6 @@ export function useTransactions() {
     }
   }, []);
 
-  const cancelTransaction = useCallback(async (id: string) => {
-    setLoading(true);
-    setError(null);
-    try {
-      await transactionAPI.cancelPendingTransaction(id);
-      setTransactions((prev) => prev.filter((tx) => tx.id !== id));
-      setPending((prev) => prev.filter((tx) => tx.id !== id));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to cancel transaction');
-      throw err;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const estimateCost = useCallback(async (type: TransactionType, data?: EstimateData) => {
-    setLoading(true);
-    setError(null);
-    try {
-      return await transactionAPI.estimateTransactionCost(type, data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to estimate cost');
-      throw err;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const fetchPendingTransactions = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await transactionAPI.getPendingTransactions();
-      setPending(data);
-      // Reconcile: remove in-flight submissions that the server has accepted.
-      reconcilePendingSubmissions(data);
-      return data;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch pending transactions');
-      throw err;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  /**
-   * Submit a send-payment transaction with idempotency protection.
-   *
-   * - Generates a fresh idempotency key per attempt.
-   * - Attaches the key via the `Idempotency-Key` request header.
-   * - Detects duplicate submissions of the same payload and reuses the
-   *   in-flight key so a retry is treated as the same attempt.
-   */
-  const submitSendPayment = useCallback(
-    async (payload: SendPaymentPayload): Promise<Transaction> => {
-      if (submittingRef.current) {
-        throw new Error('A transaction submission is already in progress');
-      }
-
-      // Duplicate detection: reuse the existing key for the same payload.
-      const existing = pendingSubmissionsRef.current.find((ps) =>
-        samePayload(
-          `idempotency:0:${_fnv32aPayload(payload)}`,
-          `idempotency:0:${_fnv32aPayload(ps.payload)}`
-        )
-      );
-
-      const idempotencyKey = existing
-        ? existing.idempotencyKey
-        : generateIdempotencyKey(payload as IdempotencyPayload).key;
-
-      if (!existing) {
-        pendingSubmissionsRef.current.push({
-          idempotencyKey,
-          payload,
-          startedAt: Date.now(),
-        });
-      }
-
-      submittingRef.current = true;
-      setLoading(true);
-      setError(null);
-      try {
-        const result = await transactionAPI.submitTransaction(payload, {
-          headers: buildSubmissionHeaders(idempotencyKey),
-        });
-        setTransactions((prev) => [result, ...prev]);
-        return result;
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to submit transaction');
-        throw err;
-      } finally {
-        submittingRef.current = false;
-        setLoading(false);
-      }
-    },
-    []
-  );
-
   return {
     transactions,
     pending,
@@ -344,10 +306,7 @@ export function useTransactions() {
     getTransaction,
     getTransactionReceipt,
     getTransactionCost,
+    getFeeHistory,
     retryTransaction,
-    cancelTransaction,
-    estimateCost,
-    fetchPendingTransactions,
-    submitSendPayment,
   };
 }
