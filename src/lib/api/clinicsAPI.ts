@@ -1,6 +1,7 @@
 import axios, { AxiosInstance, isAxiosError } from 'axios';
 import { getApiBaseUrl } from './apiBaseUrl';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 import { Clinic, ClinicReview, ClinicService, OperatingHours } from '@/types/clinic';
 
 const API_BASE_URL = getApiBaseUrl();
@@ -109,6 +110,7 @@ class ClinicsAPI {
     });
 
     attachCorrelationInterceptor(this.api);
+    attachAuthRefreshInterceptor(this.api);
 
     this.api.interceptors.request.use((config) => {
       if (typeof window !== 'undefined') {

@@ -3,13 +3,14 @@ import Head from 'next/head';
 import { GetServerSideProps } from 'next';
 import Header from '@/components/Header';
 import ProtectedRoute from '@/components/ProtectedRoute';
-import { Printer, Calendar, Activity, DollarSign, ActivitySquare, LayoutDashboard, FileText, AlertCircle } from 'lucide-react';
+import { Printer, Calendar, Activity, DollarSign, ActivitySquare, LayoutDashboard, FileText, AlertCircle, ShieldAlert } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { analyticsAPI, UserMetrics } from '@/lib/api/analyticsAPI';
 import { userAPI, ActivityLog } from '@/lib/api/userAPI';
 import { fetchEngagementData, fetchFinancialData, fetchHealthData, fetchVaccinationData } from '@/lib/analyticsUserData';
 import { formatCurrency } from '@/utils/formatCurrency';
 import ScheduledReportsPanel from '@/components/Admin/ScheduledReportsPanel';
+import VaccinationComplianceReport from '@/components/Admin/VaccinationComplianceReport';
 
 // Import Charts with dynamic loading
 const UserEngagementChart = dynamic(() => import('@/components/analytics/UserEngagementChart'), { ssr: false });
@@ -38,7 +39,7 @@ const MOCK_GEO_DATA = [
     { region: 'Australia', users: 900 },
 ];
 
-type ReportTab = 'activity' | 'financial' | 'health' | 'usage' | 'scheduled' | 'templates';
+type ReportTab = 'activity' | 'financial' | 'health' | 'usage' | 'scheduled' | 'templates' | 'compliance';
 
 interface FinancialMonth {
     month: string;
@@ -251,6 +252,7 @@ export default function AdminReports() {
         { id: 'usage', label: 'System Usage', icon: <LayoutDashboard className="w-5 h-5" /> },
         { id: 'scheduled', label: 'Scheduled', icon: <Calendar className="w-5 h-5" /> },
         { id: 'templates', label: 'Templates', icon: <FileText className="w-5 h-5" /> },
+        { id: 'compliance', label: 'Vaccination Compliance', icon: <ShieldAlert className="w-5 h-5" /> },
     ];
 
     return (
@@ -500,6 +502,13 @@ export default function AdminReports() {
                         {/* Scheduled Reports */}
                         {activeTab === 'scheduled' && (
                             <ScheduledReportsPanel />
+                        )}
+
+                        {/* Vaccination Compliance Report */}
+                        {activeTab === 'compliance' && (
+                            <div className="bg-white p-8 rounded-3xl shadow-lg border border-slate-100 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                                <VaccinationComplianceReport />
+                            </div>
                         )}
 
                         {/* Templates */}

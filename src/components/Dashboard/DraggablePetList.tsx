@@ -21,6 +21,9 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, ChevronRight, PawPrint } from 'lucide-react';
 import { useAnnouncement } from '@/hooks/useAnnouncement';
+import VaccinationStatusBadge, {
+  type PetVaccinationStatus,
+} from '@/components/Pets/VaccinationStatusBadge';
 
 export interface PetListItem {
   id: string;
@@ -31,9 +34,10 @@ interface SortablePetRowProps {
   pet: PetListItem;
   index: number;
   isDragging?: boolean;
+  vaccination?: PetVaccinationStatus;
 }
 
-function SortablePetRow({ pet, index, isDragging = false }: SortablePetRowProps) {
+function SortablePetRow({ pet, index, isDragging = false, vaccination }: SortablePetRowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging: isSortableDragging } =
     useSortable({ id: pet.id });
 
@@ -68,6 +72,9 @@ function SortablePetRow({ pet, index, isDragging = false }: SortablePetRowProps)
 
       {/* Pet name */}
       <span className="flex-1 text-sm font-medium text-gray-800 truncate">{pet.name}</span>
+
+      {/* Vaccination status */}
+      <VaccinationStatusBadge petName={pet.name} vaccination={vaccination} />
 
       {/* Position indicator */}
       <span className="flex-shrink-0 text-xs text-gray-400 font-medium mr-1">#{index + 1}</span>
@@ -131,9 +138,10 @@ function applyOrder(pets: PetListItem[], savedOrder: string[]): PetListItem[] {
 
 interface Props {
   pets: PetListItem[];
+  vaccinationStatuses?: Record<string, PetVaccinationStatus>;
 }
 
-export default function DraggablePetList({ pets }: Props) {
+export default function DraggablePetList({ pets, vaccinationStatuses }: Props) {
   const { announce } = useAnnouncement();
 
   const [orderedPets, setOrderedPets] = useState<PetListItem[]>(() => {
@@ -204,7 +212,12 @@ export default function DraggablePetList({ pets }: Props) {
       <SortableContext items={orderedPets.map((p) => p.id)} strategy={verticalListSortingStrategy}>
         <ul className="space-y-2" aria-label="Your pets (drag to reorder)">
           {orderedPets.map((pet, index) => (
-            <SortablePetRow key={pet.id} pet={pet} index={index} />
+            <SortablePetRow
+              key={pet.id}
+              pet={pet}
+              index={index}
+              vaccination={vaccinationStatuses?.[pet.id]}
+            />
           ))}
         </ul>
       </SortableContext>

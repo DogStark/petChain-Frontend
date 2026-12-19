@@ -9,7 +9,7 @@ function escapeCsv(value: unknown): string {
   if (value === null || value === undefined) return '';
   const str = String(value);
   if (/[",\n\r]/.test(str)) {
-    return '""' + str.replace(/"/g, '""') + '""';
+    return '"' + str.replace(/"/g, '""') + '"';
   }
   return str;
 }
@@ -40,6 +40,15 @@ function formatDate(value: unknown): string {
   const d = new Date(value as string | Date);
   if (Number.isNaN(d.getTime())) return String(value);
   return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Encrypted medical notes are stored as ciphertext and must never be
+ * exported in plaintext. Only the owner can decrypt them client-side.
+ */
+function redactEncryptedNotes(notes: unknown, encrypted: unknown): unknown {
+  if (encrypted) return '[Encrypted note - decrypt on owner device]';
+  return notes;
 }
 
 function buildCsv(data: {
@@ -77,7 +86,7 @@ function buildCsv(data: {
         formatDate(v.dateAdministered ?? v.administeredAt),
         formatDate(v.nextDueDate ?? v.nextDue),
         v.veterinarian ?? v.administeredBy,
-        v.notes,
+        redactEncryptedNotes(v.notes, v.encrypted),
       ]),
     ),
   );
@@ -90,7 +99,7 @@ function buildCsv(data: {
         s.name ?? s.procedure,
         formatDate(s.date ?? s.performedAt),
         s.veterinarian ?? s.surgeon,
-        s.notes,
+        redactEncryptedNotes(s.notes, s.encrypted),
       ]),
     ),
   );
@@ -103,7 +112,7 @@ function buildCsv(data: {
         a.allergen ?? a.name,
         a.severity,
         a.reaction,
-        a.notes,
+        redactEncryptedNotes(a.notes, a.encrypted),
       ]),
     ),
   );
@@ -117,7 +126,7 @@ function buildCsv(data: {
         m.dosage,
         m.frequency,
         formatDate(m.startDate),
-        m.notes,
+        redactEncryptedNotes(m.notes, m.encrypted),
       ]),
     ),
   );
@@ -205,7 +214,7 @@ function buildPdfHtml(data: {
       formatDate(v.dateAdministered ?? v.administeredAt),
       formatDate(v.nextDueDate ?? v.nextDue),
       v.veterinarian ?? v.administeredBy,
-      v.notes,
+      redactEncryptedNotes(v.notes, v.encrypted),
     ]),
   )}
 
@@ -216,14 +225,19 @@ function buildPdfHtml(data: {
       s.name ?? s.procedure,
       formatDate(s.date ?? s.performedAt),
       s.veterinarian ?? s.surgeon,
-      s.notes,
+      redactEncryptedNotes(s.notes, s.encrypted),
     ]),
   )}
 
   <h2>Allergies</h2>
   ${table(
     ['Allergen', 'Severity', 'Reaction', 'Notes'],
-    data.allergies.map((a) => [a.allergen ?? a.name, a.severity, a.reaction, a.notes]),
+    data.allergies.map((a) => [
+      a.allergen ?? a.name,
+      a.severity,
+      a.reaction,
+      redactEncryptedNotes(a.notes, a.encrypted),
+    ]),
   )}
 
   <h2>Current Medications</h2>
@@ -234,7 +248,7 @@ function buildPdfHtml(data: {
       m.dosage,
       m.frequency,
       formatDate(m.startDate),
-      m.notes,
+      redactEncryptedNotes(m.notes, m.encrypted),
     ]),
   )}
 
@@ -452,7 +466,7 @@ export async function GET(
       status: 200,
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
-        'Content-Disposition': `inline; filename="${filenameBase}.html"`,
+        'Content-Disposition': `attachment; filename="${filenameBase}.html"`,
       },
     });
   } catch (error) {

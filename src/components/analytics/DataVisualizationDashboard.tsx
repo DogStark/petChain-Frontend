@@ -15,6 +15,7 @@ import {
   Download, Calendar, Weight, Activity, Syringe,
   MapPin, TrendingUp, Filter, RefreshCw,
 } from 'lucide-react';
+import { useChartTheme, type ChartThemeColors } from '@/contexts/ThemeContext';
 
 // ── Types ──
 
@@ -112,8 +113,8 @@ function exportToCSV(filename: string, headers: string[], rows: unknown[][]): vo
 const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?: any[]; label?: string }) => {
   if (!active || !payload?.length) return null;
   return (
-    <div className="bg-white p-3 rounded-xl shadow-lg border border-gray-100 text-sm">
-      <p className="font-semibold text-gray-800 mb-1">{label}</p>
+    <div className="bg-white dark:bg-slate-800 p-3 rounded-xl shadow-lg border border-gray-100 dark:border-slate-700 text-sm">
+      <p className="font-semibold text-gray-800 dark:text-slate-100 mb-1">{label}</p>
       {payload.map((entry, idx) => (
         <p key={idx} style={{ color: entry.color }}>
           {entry.name}: <span className="font-bold">{entry.value}</span>
@@ -129,9 +130,10 @@ interface WeightChartProps {
   data: WeightDataPoint[];
   timeRange: TimeRange;
   onExport: () => void;
+  chart: ChartThemeColors;
 }
 
-function WeightChart({ data, timeRange, onExport }: WeightChartProps) {
+function WeightChart({ data, timeRange, onExport, chart }: WeightChartProps) {
   const filtered = useMemo(() => filterByTimeRange(data, timeRange), [data, timeRange]);
   const chartData = useMemo(
     () =>
@@ -144,7 +146,7 @@ function WeightChart({ data, timeRange, onExport }: WeightChartProps) {
 
   if (!chartData.length) {
     return (
-      <div className="h-64 flex items-center justify-center bg-gray-50 rounded-2xl border border-dashed border-gray-200 text-gray-400">
+      <div className="h-64 flex items-center justify-center bg-gray-50 dark:bg-slate-900/40 rounded-2xl border border-dashed border-gray-200 dark:border-slate-600 text-gray-400 dark:text-slate-400">
         No weight data available for this period.
       </div>
     );
@@ -153,8 +155,8 @@ function WeightChart({ data, timeRange, onExport }: WeightChartProps) {
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-bold text-blue-700">Weight & Growth Tracking</h3>
-        <button onClick={onExport} className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200 transition-colors">
+        <h3 className="text-lg font-bold text-blue-700 dark:text-blue-300">Weight & Growth Tracking</h3>
+        <button onClick={onExport} className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-full bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-slate-200 hover:bg-gray-200 dark:hover:bg-slate-600 transition-colors">
           <Download className="w-3.5 h-3.5" /> Export
         </button>
       </div>
@@ -167,10 +169,10 @@ function WeightChart({ data, timeRange, onExport }: WeightChartProps) {
                 <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
-            <XAxis dataKey="dateFormatted" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#9ca3af' }} />
-            <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#9ca3af' }} unit=" kg" />
-            <Tooltip content={<CustomTooltip />} />
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={chart.grid} />
+            <XAxis dataKey="dateFormatted" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: chart.axis }} />
+            <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: chart.axis }} unit=" kg" />
+            <Tooltip content={<CustomTooltip />} cursor={{ stroke: chart.axis }} />
             <Area type="monotone" dataKey="weight" stroke="#3b82f6" strokeWidth={2} fill="url(#weightGradient)" name="Weight" unit=" kg" />
           </AreaChart>
         </ResponsiveContainer>
@@ -183,9 +185,10 @@ interface VaccinationScheduleChartProps {
   data: VaccinationDataPoint[];
   timeRange: TimeRange;
   onExport: () => void;
+  chart: ChartThemeColors;
 }
 
-function VaccinationScheduleChart({ data, timeRange, onExport }: VaccinationScheduleChartProps) {
+function VaccinationScheduleChart({ data, timeRange, onExport, chart }: VaccinationScheduleChartProps) {
   const filtered = useMemo(() => filterByTimeRange(data as any, timeRange) as VaccinationDataPoint[], [data, timeRange]);
 
   const chartData = useMemo(() => {
@@ -201,7 +204,7 @@ function VaccinationScheduleChart({ data, timeRange, onExport }: VaccinationSche
 
   if (!chartData.length) {
     return (
-      <div className="h-64 flex items-center justify-center bg-gray-50 rounded-2xl border border-dashed border-gray-200 text-gray-400">
+      <div className="h-64 flex items-center justify-center bg-gray-50 dark:bg-slate-900/40 rounded-2xl border border-dashed border-gray-200 dark:border-slate-600 text-gray-400 dark:text-slate-400">
         No vaccination data available.
       </div>
     );
@@ -210,19 +213,22 @@ function VaccinationScheduleChart({ data, timeRange, onExport }: VaccinationSche
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-bold text-blue-700">Vaccination Schedule</h3>
-        <button onClick={onExport} className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200 transition-colors">
+        <h3 className="text-lg font-bold text-blue-700 dark:text-blue-300">Vaccination Schedule</h3>
+        <button onClick={onExport} className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-full bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-slate-200 hover:bg-gray-200 dark:hover:bg-slate-600 transition-colors">
           <Download className="w-3.5 h-3.5" /> Export
         </button>
       </div>
       <div className="h-64">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }} layout="vertical">
-            <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f0f0f0" />
-            <XAxis type="number" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#9ca3af' }} />
-            <YAxis dataKey="vaccine" type="category" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#6b7280' }} width={100} />
-            <Tooltip />
-            <Legend />
+            <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={chart.grid} />
+            <XAxis type="number" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: chart.axis }} />
+            <YAxis dataKey="vaccine" type="category" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: chart.axis }} width={100} />
+            <Tooltip
+              contentStyle={{ backgroundColor: chart.tooltipBackground, color: chart.tooltipText, borderRadius: '12px', border: 'none', boxShadow: chart.tooltipShadow }}
+              cursor={{ fill: chart.cursor }}
+            />
+            <Legend wrapperStyle={{ color: chart.tooltipText }} />
             <Bar dataKey="completed" name="Completed" fill="#10b981" radius={[0, 4, 4, 0]} stackId="a" />
             <Bar dataKey="upcoming" name="Upcoming" fill="#3b82f6" radius={[0, 4, 4, 0]} stackId="a" />
             <Bar dataKey="overdue" name="Overdue" fill="#ef4444" radius={[0, 4, 4, 0]} stackId="a" />
@@ -237,9 +243,10 @@ interface HealthMetricsChartProps {
   data: HealthMetric[];
   timeRange: TimeRange;
   onExport: () => void;
+  chart: ChartThemeColors;
 }
 
-function HealthMetricsChart({ data, timeRange, onExport }: HealthMetricsChartProps) {
+function HealthMetricsChart({ data, timeRange, onExport, chart }: HealthMetricsChartProps) {
   const filtered = useMemo(() => filterByTimeRange(data as any, timeRange) as HealthMetric[], [data, timeRange]);
   const [selectedMetric, setSelectedMetric] = useState<string | null>(null);
 
@@ -265,7 +272,7 @@ function HealthMetricsChart({ data, timeRange, onExport }: HealthMetricsChartPro
 
   if (!metrics.length) {
     return (
-      <div className="h-64 flex items-center justify-center bg-gray-50 rounded-2xl border border-dashed border-gray-200 text-gray-400">
+      <div className="h-64 flex items-center justify-center bg-gray-50 dark:bg-slate-900/40 rounded-2xl border border-dashed border-gray-200 dark:border-slate-600 text-gray-400 dark:text-slate-400">
         No health metrics available.
       </div>
     );
@@ -274,8 +281,8 @@ function HealthMetricsChart({ data, timeRange, onExport }: HealthMetricsChartPro
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-bold text-blue-700">Health Metrics</h3>
-        <button onClick={onExport} className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200 transition-colors">
+        <h3 className="text-lg font-bold text-blue-700 dark:text-blue-300">Health Metrics</h3>
+        <button onClick={onExport} className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-full bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-slate-200 hover:bg-gray-200 dark:hover:bg-slate-600 transition-colors">
           <Download className="w-3.5 h-3.5" /> Export
         </button>
       </div>
@@ -286,8 +293,8 @@ function HealthMetricsChart({ data, timeRange, onExport }: HealthMetricsChartPro
             onClick={() => setSelectedMetric(m)}
             className={`px-3 py-1 text-xs rounded-full border transition-colors ${
               activeMetric === m
-                ? 'bg-blue-100 text-blue-700 border-blue-200'
-                : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-50'
+                ? 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/40 dark:text-blue-200 dark:border-blue-800'
+                : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-50 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-600 dark:hover:bg-slate-700'
             }`}
           >
             {m}
@@ -297,29 +304,30 @@ function HealthMetricsChart({ data, timeRange, onExport }: HealthMetricsChartPro
       <div className="h-64">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={metricData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
-            <XAxis dataKey="dateFormatted" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#9ca3af' }} />
-            <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#9ca3af' }} />
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={chart.grid} />
+            <XAxis dataKey="dateFormatted" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: chart.axis }} />
+            <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: chart.axis }} />
             <Tooltip content={<CustomTooltip />} />
-            <Legend />
+            <Legend wrapperStyle={{ color: chart.tooltipText }} />
             <Area
               type="monotone"
               dataKey="value"
               stroke="#3b82f6"
-              fill="#dbeafe"
+              fill="#3b82f6"
+              fillOpacity={0.15}
               strokeWidth={2}
               name={activeMetric}
               dot={(props: any) => {
                 const { cx, cy, payload } = props;
-                if (payload.aboveRange) return <circle cx={cx} cy={cy} r={4} fill="#ef4444" stroke="#fff" strokeWidth={2} />;
-                if (payload.belowRange) return <circle cx={cx} cy={cy} r={4} fill="#f59e0b" stroke="#fff" strokeWidth={2} />;
-                return <circle cx={cx} cy={cy} r={3} fill="#3b82f6" stroke="#fff" strokeWidth={1.5} />;
+                if (payload.aboveRange) return <circle cx={cx} cy={cy} r={4} fill="#ef4444" stroke={chart.tooltipBackground} strokeWidth={2} />;
+                if (payload.belowRange) return <circle cx={cx} cy={cy} r={4} fill="#f59e0b" stroke={chart.tooltipBackground} strokeWidth={2} />;
+                return <circle cx={cx} cy={cy} r={3} fill="#3b82f6" stroke={chart.tooltipBackground} strokeWidth={1.5} />;
               }}
             />
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      <div className="flex items-center justify-center gap-4 mt-3 text-xs text-gray-500">
+      <div className="flex items-center justify-center gap-4 mt-3 text-xs text-gray-500 dark:text-slate-400">
         <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-full bg-red-500 inline-block"></span> Above range</span>
         <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-full bg-amber-500 inline-block"></span> Below range</span>
         <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-full bg-blue-500 inline-block"></span> Normal</span>
@@ -331,9 +339,10 @@ function HealthMetricsChart({ data, timeRange, onExport }: HealthMetricsChartPro
 interface VetLocationChartProps {
   data: VetLocation[];
   onExport: () => void;
+  chart: ChartThemeColors;
 }
 
-function VetLocationChart({ data, onExport }: VetLocationChartProps) {
+function VetLocationChart({ data, onExport, chart }: VetLocationChartProps) {
   const chartData = useMemo(() => {
     const grouped: Record<string, number> = {};
     data.forEach((loc) => {
@@ -348,7 +357,7 @@ function VetLocationChart({ data, onExport }: VetLocationChartProps) {
 
   if (!chartData.length) {
     return (
-      <div className="h-64 flex items-center justify-center bg-gray-50 rounded-2xl border border-dashed border-gray-200 text-gray-400">
+      <div className="h-64 flex items-center justify-center bg-gray-50 dark:bg-slate-900/40 rounded-2xl border border-dashed border-gray-200 dark:border-slate-600 text-gray-400 dark:text-slate-400">
         No geographic data available.
       </div>
     );
@@ -357,8 +366,8 @@ function VetLocationChart({ data, onExport }: VetLocationChartProps) {
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-bold text-blue-700">Vet Clinic Distribution</h3>
-        <button onClick={onExport} className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200 transition-colors">
+        <h3 className="text-lg font-bold text-blue-700 dark:text-blue-300">Vet Clinic Distribution</h3>
+        <button onClick={onExport} className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-full bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-slate-200 hover:bg-gray-200 dark:hover:bg-slate-600 transition-colors">
           <Download className="w-3.5 h-3.5" /> Export
         </button>
       </div>
@@ -384,8 +393,10 @@ function VetLocationChart({ data, onExport }: VetLocationChartProps) {
                 <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
               ))}
             </Pie>
-            <Tooltip />
-            <Legend />
+            <Tooltip
+              contentStyle={{ backgroundColor: chart.tooltipBackground, color: chart.tooltipText, borderRadius: '12px', border: 'none', boxShadow: chart.tooltipShadow }}
+            />
+            <Legend wrapperStyle={{ color: chart.tooltipText }} />
           </PieChart>
         </ResponsiveContainer>
       </div>
@@ -410,14 +421,14 @@ function SummaryCards({ summary }: SummaryCardsProps) {
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
       {cards.map((card) => (
-        <div key={card.label} className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100">
+        <div key={card.label} className="bg-white dark:bg-slate-800 rounded-2xl p-4 shadow-sm border border-gray-100 dark:border-slate-700">
           <div className="flex items-center gap-3">
             <div className={`${card.color} p-2 rounded-xl text-white`}>
               <card.icon className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-xs text-gray-500">{card.label}</p>
-              <p className="text-xl font-bold text-gray-800">{card.value}</p>
+              <p className="text-xs text-gray-500 dark:text-slate-400">{card.label}</p>
+              <p className="text-xl font-bold text-gray-800 dark:text-slate-100">{card.value}</p>
             </div>
           </div>
         </div>
@@ -435,6 +446,7 @@ interface DataVisualizationDashboardProps {
 
 export default function DataVisualizationDashboard({ data, className = '' }: DataVisualizationDashboardProps) {
   const [timeRange, setTimeRange] = useState<TimeRange>('6M');
+  const chart = useChartTheme();
 
   const handleExportWeight = useCallback(() => {
     exportToCSV('weight_tracking', ['Date', 'Weight (kg)'], data.weightHistory.map((d) => [d.date, d.weight]));
@@ -464,15 +476,15 @@ export default function DataVisualizationDashboard({ data, className = '' }: Dat
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-blue-800">Data Visualization Dashboard</h2>
-          <p className="text-sm text-gray-500 mt-1">
+          <h2 className="text-2xl font-bold text-blue-800 dark:text-blue-300">Data Visualization Dashboard</h2>
+          <p className="text-sm text-gray-500 dark:text-slate-400 mt-1">
             Interactive charts for pet health trends and insights
           </p>
         </div>
         <div className="flex items-center gap-3">
           {/* Time Range Filter */}
-          <div className="flex items-center gap-1 bg-white rounded-full border border-gray-200 p-1 shadow-sm">
-            <Filter className="w-3.5 h-3.5 text-gray-400 ml-2" />
+          <div className="flex items-center gap-1 bg-white dark:bg-slate-800 rounded-full border border-gray-200 dark:border-slate-700 p-1 shadow-sm">
+            <Filter className="w-3.5 h-3.5 text-gray-400 dark:text-slate-500 ml-2" />
             {TIME_RANGES.map((r) => (
               <button
                 key={r.value}
@@ -480,7 +492,7 @@ export default function DataVisualizationDashboard({ data, className = '' }: Dat
                 className={`px-2.5 py-1 text-xs rounded-full transition-colors ${
                   timeRange === r.value
                     ? 'bg-blue-600 text-white'
-                    : 'text-gray-500 hover:text-gray-700'
+                    : 'text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200'
                 }`}
               >
                 {r.label}
@@ -501,49 +513,49 @@ export default function DataVisualizationDashboard({ data, className = '' }: Dat
 
       {/* Charts Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white rounded-3xl p-6 shadow-lg border border-blue-50">
-          <WeightChart data={data.weightHistory} timeRange={timeRange} onExport={handleExportWeight} />
+        <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 shadow-lg border border-blue-50 dark:border-slate-700">
+          <WeightChart data={data.weightHistory} timeRange={timeRange} onExport={handleExportWeight} chart={chart} />
         </div>
-        <div className="bg-white rounded-3xl p-6 shadow-lg border border-green-50">
-          <VaccinationScheduleChart data={data.vaccinations} timeRange={timeRange} onExport={handleExportVaccination} />
+        <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 shadow-lg border border-green-50 dark:border-slate-700">
+          <VaccinationScheduleChart data={data.vaccinations} timeRange={timeRange} onExport={handleExportVaccination} chart={chart} />
         </div>
-        <div className="bg-white rounded-3xl p-6 shadow-lg border border-purple-50 lg:col-span-2">
-          <HealthMetricsChart data={data.healthMetrics} timeRange={timeRange} onExport={handleExportHealthMetrics} />
+        <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 shadow-lg border border-purple-50 dark:border-slate-700 lg:col-span-2">
+          <HealthMetricsChart data={data.healthMetrics} timeRange={timeRange} onExport={handleExportHealthMetrics} chart={chart} />
         </div>
-        <div className="bg-white rounded-3xl p-6 shadow-lg border border-pink-50">
-          <VetLocationChart data={data.vetLocations} onExport={handleExportVetLocations} />
+        <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 shadow-lg border border-pink-50 dark:border-slate-700">
+          <VetLocationChart data={data.vetLocations} onExport={handleExportVetLocations} chart={chart} />
         </div>
-        <div className="bg-white rounded-3xl p-6 shadow-lg border border-amber-50">
+        <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 shadow-lg border border-amber-50 dark:border-slate-700">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-lg font-bold text-blue-700">Quick Actions</h3>
+            <h3 className="text-lg font-bold text-blue-700 dark:text-blue-300">Quick Actions</h3>
           </div>
           <div className="space-y-3">
-            <button className="w-full flex items-center gap-3 p-3 rounded-xl border border-gray-100 hover:bg-gray-50 transition-colors text-left">
+            <button className="w-full flex items-center gap-3 p-3 rounded-xl border border-gray-100 dark:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors text-left">
               <Calendar className="w-5 h-5 text-blue-500" />
               <div>
-                <p className="text-sm font-medium text-gray-800">Schedule Vaccination</p>
-                <p className="text-xs text-gray-500">Book an appointment</p>
+                <p className="text-sm font-medium text-gray-800 dark:text-slate-100">Schedule Vaccination</p>
+                <p className="text-xs text-gray-500 dark:text-slate-400">Book an appointment</p>
               </div>
             </button>
-            <button className="w-full flex items-center gap-3 p-3 rounded-xl border border-gray-100 hover:bg-gray-50 transition-colors text-left">
+            <button className="w-full flex items-center gap-3 p-3 rounded-xl border border-gray-100 dark:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors text-left">
               <Activity className="w-5 h-5 text-green-500" />
               <div>
-                <p className="text-sm font-medium text-gray-800">Record Health Metrics</p>
-                <p className="text-xs text-gray-500">Add new measurements</p>
+                <p className="text-sm font-medium text-gray-800 dark:text-slate-100">Record Health Metrics</p>
+                <p className="text-xs text-gray-500 dark:text-slate-400">Add new measurements</p>
               </div>
             </button>
-            <button className="w-full flex items-center gap-3 p-3 rounded-xl border border-gray-100 hover:bg-gray-50 transition-colors text-left">
+            <button className="w-full flex items-center gap-3 p-3 rounded-xl border border-gray-100 dark:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors text-left">
               <MapPin className="w-5 h-5 text-purple-500" />
               <div>
-                <p className="text-sm font-medium text-gray-800">Find Nearby Vets</p>
-                <p className="text-xs text-gray-500">Explore clinic locations</p>
+                <p className="text-sm font-medium text-gray-800 dark:text-slate-100">Find Nearby Vets</p>
+                <p className="text-xs text-gray-500 dark:text-slate-400">Explore clinic locations</p>
               </div>
             </button>
-            <button className="w-full flex items-center gap-3 p-3 rounded-xl border border-gray-100 hover:bg-gray-50 transition-colors text-left">
+            <button className="w-full flex items-center gap-3 p-3 rounded-xl border border-gray-100 dark:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors text-left">
               <RefreshCw className="w-5 h-5 text-amber-500" />
               <div>
-                <p className="text-sm font-medium text-gray-800">Generate Report</p>
-                <p className="text-xs text-gray-500">Download comprehensive report</p>
+                <p className="text-sm font-medium text-gray-800 dark:text-slate-100">Generate Report</p>
+                <p className="text-xs text-gray-500 dark:text-slate-400">Download comprehensive report</p>
               </div>
             </button>
           </div>
