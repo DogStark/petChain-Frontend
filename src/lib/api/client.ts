@@ -1,19 +1,3 @@
-export type ApiErrorKind = "http" | "auth" | "abort" | "network";
-
-export class ApiError extends Error {
-  kind: ApiErrorKind;
-  status?: number;
-  body?: unknown;
-
-  constructor(kind: ApiErrorKind, message: string, status?: number, body?: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.kind = kind;
-    this.status = status;
-    this.body = body;
-  }
-}
-
 export interface RequestOptions extends RequestInit {
   skipAuth?: boolean;
   skipRefresh?: boolean;
@@ -21,41 +5,83 @@ export interface RequestOptions extends RequestInit {
 
 export interface AuthHooks {
   getAccessToken: () => string | null;
+    this.kind = kind;
+    this.status = status;
+    this.body = body;
+  }
+}
+
+export interface RequestOptions {
+  method?: string;
+  /** Pre-serialised request body (JSON string). */
+  body?: string;
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+  /** Send the request without an Authorization header. */
+  skipAuth?: boolean;
+  /** Never attempt a token refresh/replay for this request. */
+  skipRefresh?: boolean;
+}
+
+export interface ApiClientAuth {
+  getAccessToken: () => string | null | undefined;
   refresh: () => Promise<string | null>;
   onAuthFailure?: () => void;
 }
 
 export interface ApiClientOptions {
-  fetchImpl?: typeof fetch;
   baseUrl?: string;
-  auth?: AuthHooks;
+  fetchImpl?: typeof fetch;
+  auth?: ApiClientAuth;
 }
 
-function isAbortError(error: unknown): boolean {
-  return error instanceof DOMException && error.name === "AbortError";
+const AUTH_ENDPOINT_RE = /\/auth\/(login|register|refresh|logout)(?:[/?]|$)/;
+
+function messageFromBody(body: unknown, fallback: string): string {
+  if (
+    typeof body === 'object' &&
+    body !== null &&
+    'message' in body &&
+    typeof (body as { message?: unknown }).message === 'string'
+  ) {
+    return (body as { message: string }).message;
+  }
+  return fallback;
 }
 
 export class ApiClient {
-  private readonly fetchImpl: typeof fetch;
   private readonly baseUrl: string;
-  private readonly auth?: AuthHooks;
+  private readonly fetchImpl: typeof fetch;
+  private readonly auth?: ApiClientAuth;
   private refreshPromise: Promise<string | null> | null = null;
 
   constructor(options: ApiClientOptions = {}) {
+    this.baseUrl = (options.baseUrl ?? '').replace(/\/$/, '');
     this.fetchImpl = options.fetchImpl ?? fetch;
-    this.baseUrl = options.baseUrl ?? "";
     this.auth = options.auth;
   }
 
-  private buildUrl(path: string): string {
-    if (path.startsWith("http")) return path;
-    return `${this.baseUrl}${path}`;
+  /**
+   * Run at most one refresh at a time. Concurrent 401s (several requests
+   * failing while the token is expired) all await the same promise, so the
+   * rotating refresh token is spent exactly once.
+   */
+  private refreshOnce(): Promise<string | null> {
+    if (!this.refreshPromise) {
+      this.refreshPromise = Promise.resolve()
+        .then(() => this.auth?.refresh?.() ?? null)
+        .catch(() => null)
+        .finally(() => {
+          this.refreshPromise = null;
+        });
+    }
+    return this.refreshPromise;
   }
 
-  private async parseBody<T>(response: Response): Promise<T> {
-    if (response.status === 204) return undefined as T;
+  private async parseBody<T>(response: Response): Promise<T | undefined> {
+    if (response.status === 204) return undefined;
     const text = await response.text();
-    if (!text) return undefined as T;
+    if (text === '') return undefined;
     try {
       return JSON.parse(text) as T;
     } catch {
@@ -63,18 +89,35 @@ export class ApiClient {
     }
   }
 
-  private async send(path: string, options: RequestOptions, token: string | null): Promise<Response> {
-    const headers = new Headers(options.headers);
-    if (options.body && !headers.has("Content-Type")) {
-      headers.set("Content-Type", "application/json");
+  private async send(
+    path: string,
+    requestOptions: RequestOptions,
+    token: string | null,
+  ): Promise<Response> {
+    const headers = new Headers(requestOptions.headers);
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    if (requestOptions.body && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
     }
-    if (token) {
-      headers.set("Authorization", `Bearer ${token}`);
+    const url = this.baseUrl
+      ? `${this.baseUrl}${path.startsWith('/') ? path : `/${path}`}`
+      : path;
+    try {
+      return await this.fetchImpl(url, {
+        method: requestOptions.method ?? 'GET',
+        headers,
+        body: requestOptions.body,
+        signal: requestOptions.signal,
+      });
+    } catch (error) {
+      if (
+        (error instanceof DOMException && error.name === 'AbortError') ||
+        requestOptions.signal?.aborted
+      ) {
+        throw new ApiError('abort', 'Request aborted', 0);
+      }
+      throw error;
     }
-    return this.fetchImpl(this.buildUrl(path), {
-      ...options,
-      headers,
-    });
   }
 
   private async refreshOnce(): Promise<string | null> {
@@ -96,7 +139,7 @@ export class ApiClient {
   }
 
   async request<T = unknown>(path: string, requestOptions: RequestOptions = {}): Promise<T> {
-    const token = requestOptions.skipAuth ? null : this.auth?.getAccessToken?.() ?? null;
+    const token = requestOptions.skipAuth ? null : (this.auth?.getAccessToken() ?? null);
     let response: Response;
     try {
       response = await this.send(path, requestOptions, token);
@@ -107,9 +150,17 @@ export class ApiClient {
       throw new ApiError("network", error instanceof Error ? error.message : "Network request failed");
     }
 
-    if (response.status === 401 && !requestOptions.skipAuth && !requestOptions.skipRefresh && this.auth) {
+    const autoRefresh =
+      !requestOptions.skipAuth &&
+      !requestOptions.skipRefresh &&
+      response.status === 401 &&
+      !!this.auth?.refresh &&
+      !AUTH_ENDPOINT_RE.test(path);
+
+    if (autoRefresh) {
       const refreshed = await this.refreshOnce();
       if (refreshed) {
+        // Replay once with the fresh token; a second 401 falls through below.
         try {
           response = await this.send(path, requestOptions, refreshed);
         } catch (error) {
@@ -119,7 +170,14 @@ export class ApiClient {
           throw new ApiError("network", error instanceof Error ? error.message : "Network request failed");
         }
       } else {
-        throw new ApiError("auth", "Session expired. Please log in again.", 401);
+        const body = await this.parseBody(response);
+        this.auth?.onAuthFailure?.();
+        throw new ApiError(
+          'auth',
+          messageFromBody(body, 'Your session has expired. Please sign in again.'),
+          401,
+          body,
+        );
       }
     }
 
@@ -133,12 +191,12 @@ export class ApiClient {
       const kind: ApiErrorKind =
         response.status === 401 || response.status === 403 ? "auth" : "http";
       const message =
-        (typeof body === "object" &&
-          body !== null &&
-          "message" in body &&
-          typeof (body as { message?: unknown }).message === "string" &&
-          (body as { message: string }).message) ||
-        (kind === "auth" ? "Session expired. Please log in again." : `Request failed with status ${response.status}`);
+        messageFromBody(
+          body,
+          kind === "auth"
+            ? "Session expired. Please log in again."
+            : `Request failed with status ${response.status}`,
+        );
       if (kind === "auth" && response.status === 401) {
         this.auth?.onAuthFailure?.();
       }
@@ -160,29 +218,64 @@ export class ApiClient {
     });
   }
 
-  put<T = unknown>(path: string, body?: unknown, requestOptions: RequestOptions = {}): Promise<T> {
+  put<T = unknown>(path: string, body?: unknown, requestOptions?: RequestOptions): Promise<T> {
     return this.request<T>(path, {
       ...requestOptions,
-      method: "PUT",
+      method: 'PUT',
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   }
 
-  patch<T = unknown>(path: string, body?: unknown, requestOptions: RequestOptions = {}): Promise<T> {
+  put<T = unknown>(path: string, body?: unknown, requestOptions?: RequestOptions): Promise<T> {
     return this.request<T>(path, {
       ...requestOptions,
-      method: "PATCH",
+      method: 'PUT',
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   }
 
   delete<T = unknown>(path: string, requestOptions?: RequestOptions): Promise<T> {
-    return this.request<T>(path, { ...requestOptions, method: "DELETE" });
+    return this.request<T>(path, { ...requestOptions, method: 'DELETE' });
   }
 }
 
-export const apiClient = new ApiClient();
+let accessToken: string | null = null;
 
+/** Store the current access token for the shared {@link apiClient}. */
+export function setApiAccessToken(token: string | null): void {
+  accessToken = token;
+}
+
+/**
+ * Shared client used by `./auth`. Reads the bearer token from localStorage
+ * (the same source the axios modules use), refreshes through the single-flight
+ * {@link refreshAccessToken}, and ends the session with a clear message when
+ * the refresh fails.
+ */
+export const apiClient = new ApiClient({
+  baseUrl: getApiBaseUrl(),
+  auth: {
+    getAccessToken: () => {
+      if (accessToken) return accessToken;
+      try {
+        return localStorage.getItem('authToken');
+      } catch {
+        return null;
+      }
+    },
+    refresh: async () => {
+      const token = await refreshAccessToken();
+      accessToken = token;
+      return token;
+    },
+    onAuthFailure: () => {
+      accessToken = null;
+      endSessionExpired();
+    },
+  },
+});
+
+/** Fetch helper that throws a typed error for non-OK responses. */
 export async function request(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const response = await fetch(input, init);
   if (!response.ok) {

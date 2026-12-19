@@ -10,6 +10,7 @@ import {
   ResponsiveContainer,
   Cell,
 } from 'recharts';
+import { useChartTheme } from '@/contexts/ThemeContext';
 
 export type GeoMetric = 'users' | 'pets' | 'vaccinations' | 'cases';
 
@@ -45,8 +46,9 @@ const GeoDistributionChart: React.FC<GeoDistributionChartProps> = ({
   onDateRangeChange,
   loading = false,
 }) => {
+  const chart = useChartTheme();
   const [metric, setMetric] = useState<GeoMetric>('users');
-  const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
+  const [activeRegion, setActiveRegion] = useState<string | null>(null);
 
   const metricValue = (entry: GeoDistributionPoint, key: GeoMetric) => {
     const value = entry[key];
@@ -72,19 +74,19 @@ const GeoDistributionChart: React.FC<GeoDistributionChartProps> = ({
   const showFilter = Boolean(dateRange && onDateRangeChange);
 
   return (
-    <div className="bg-white/60 backdrop-blur-sm p-6 rounded-3xl shadow-lg border border-transparent hover:shadow-xl transition-all duration-300 hover:scale-[1.02]">
+    <div className="bg-white/60 dark:bg-slate-800/60 backdrop-blur-sm p-6 rounded-3xl shadow-lg border border-transparent hover:shadow-xl transition-all duration-300 hover:scale-[1.02]">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h3 className="text-lg font-bold text-blue-700">Geographic Health Heatmap</h3>
-          <p className="text-sm text-gray-700">Regional distribution with metric toggle and accessible table fallback.</p>
+          <h3 className="text-lg font-bold text-blue-700 dark:text-blue-300">Geographic Health Heatmap</h3>
+          <p className="text-sm text-gray-700 dark:text-slate-300">Regional distribution with metric toggle and accessible table fallback.</p>
         </div>
-        <label className="text-xs font-semibold text-gray-700">
+        <label className="text-xs font-semibold text-gray-700 dark:text-slate-300">
           Metric
           <select
             aria-label="Select geographic metric"
             value={metric}
             onChange={(e) => setMetric(e.target.value as GeoMetric)}
-            className="mt-1 block rounded-lg border border-gray-300 p-2 text-sm"
+            className="mt-1 block rounded-lg border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-900 dark:text-slate-100 p-2 text-sm"
           >
             {(Object.keys(METRIC_LABELS) as GeoMetric[]).map((key) => (
               <option key={key} value={key}>
@@ -97,7 +99,7 @@ const GeoDistributionChart: React.FC<GeoDistributionChartProps> = ({
 
       {showFilter && dateRange && onDateRangeChange && (
         <div className="mt-4 mb-4 flex flex-col gap-2 sm:flex-row sm:items-end">
-          <label className="text-xs font-semibold text-gray-700">
+          <label className="text-xs font-semibold text-gray-700 dark:text-slate-300">
             From
             <input
               type="date"
@@ -106,10 +108,10 @@ const GeoDistributionChart: React.FC<GeoDistributionChartProps> = ({
               onChange={(event) =>
                 onDateRangeChange({ ...dateRange, startDate: event.target.value })
               }
-              className="mt-1 block w-full rounded-lg border border-gray-300 p-2 text-sm"
+              className="mt-1 block w-full rounded-lg border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-900 dark:text-slate-100 p-2 text-sm"
             />
           </label>
-          <label className="text-xs font-semibold text-gray-700">
+          <label className="text-xs font-semibold text-gray-700 dark:text-slate-300">
             To
             <input
               type="date"
@@ -118,11 +120,11 @@ const GeoDistributionChart: React.FC<GeoDistributionChartProps> = ({
               onChange={(event) =>
                 onDateRangeChange({ ...dateRange, endDate: event.target.value })
               }
-              className="mt-1 block w-full rounded-lg border border-gray-300 p-2 text-sm"
+              className="mt-1 block w-full rounded-lg border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-900 dark:text-slate-100 p-2 text-sm"
             />
           </label>
           {loading && (
-            <span role="status" className="text-xs text-gray-600 sm:pb-2">
+            <span role="status" className="text-xs text-gray-600 dark:text-slate-400 sm:pb-2">
               Updating…
             </span>
           )}
@@ -141,20 +143,27 @@ const GeoDistributionChart: React.FC<GeoDistributionChartProps> = ({
                   const label = state?.activeLabel;
                   if (typeof label === 'string') setSelectedRegion(label);
                 }}
+                onMouseMove={(state) => {
+                  const label = state?.activeLabel;
+                  setActiveRegion(typeof label === 'string' ? label : null);
+                }}
+                onMouseLeave={() => setActiveRegion(null)}
               >
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f0f0f0" />
-                <XAxis type="number" stroke="#9ca3af" />
-                <YAxis dataKey="region" type="category" width={100} stroke="#9ca3af" />
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={chart.grid} />
+                <XAxis type="number" stroke={chart.axis} tick={{ fill: chart.axis }} />
+                <YAxis dataKey="region" type="category" width={100} stroke={chart.axis} tick={{ fill: chart.axis }} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#fff',
+                    backgroundColor: chart.tooltipBackground,
+                    color: chart.tooltipText,
                     borderRadius: '8px',
                     border: 'none',
-                    boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
+                    boxShadow: chart.tooltipShadow,
                   }}
+                  cursor={{ fill: chart.cursor }}
                   formatter={(value: number) => [value.toLocaleString(), METRIC_LABELS[metric]]}
                 />
-                <Legend />
+                <Legend wrapperStyle={{ color: chart.tooltipText }} />
                 <Bar dataKey="value" name={METRIC_LABELS[metric]} radius={[0, 4, 4, 0]}>
                   {chartData.map((entry) => {
                     const intensity = 0.25 + (entry.value / max) * 0.75;
@@ -171,10 +180,16 @@ const GeoDistributionChart: React.FC<GeoDistributionChartProps> = ({
               </BarChart>
             </ResponsiveContainer>
           </div>
-          <p className="mt-3 text-sm text-gray-700" aria-live="polite">
+          <p className="mt-3 text-sm text-gray-700 dark:text-slate-300" aria-live="polite">
             {selected
               ? `${selected.region}: ${metricValue(selected, metric).toLocaleString()} ${METRIC_LABELS[metric].toLowerCase()} (${total ? Math.round((metricValue(selected, metric) / total) * 100) : 0}% of visible total).`
-              : `${total.toLocaleString()} ${METRIC_LABELS[metric].toLowerCase()} across ${data.length} region${data.length === 1 ? '' : 's'}. Click a bar to zoom into region stats.`}
+              : activeEntry
+                ? `${activeEntry.region}: ${activeEntry.users.toLocaleString()} users${
+                    typeof activeEntry.pets === 'number'
+                      ? `, ${activeEntry.pets.toLocaleString()} pets`
+                      : ''
+                  }`
+                : `${total.toLocaleString()} ${METRIC_LABELS[metric].toLowerCase()} across ${data.length} region${data.length === 1 ? '' : 's'}. Click a bar to zoom into region stats.`}
           </p>
         </div>
 

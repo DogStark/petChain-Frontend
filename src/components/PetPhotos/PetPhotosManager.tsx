@@ -23,9 +23,10 @@ function getApiError(err: unknown, fallback: string): string {
 
 interface PetPhotosManagerProps {
   petId: string;
+  onPhotoCountChange?: (count: number) => void;
 }
 
-export const PetPhotosManager: React.FC<PetPhotosManagerProps> = ({ petId }) => {
+export const PetPhotosManager: React.FC<PetPhotosManagerProps> = ({ petId, onPhotoCountChange }) => {
   const { announce } = useAnnouncement();
   const [photos, setPhotos] = useState<PetPhoto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -58,6 +59,10 @@ export const PetPhotosManager: React.FC<PetPhotosManagerProps> = ({ petId }) => 
   useEffect(() => {
     fetchPhotos();
   }, [fetchPhotos]);
+
+  useEffect(() => {
+    if (!isLoading) onPhotoCountChange?.(photos.length);
+  }, [photos, isLoading, onPhotoCountChange]);
 
   /**
    * Receive files from PhotoUploader along with the AbortSignal it generated.

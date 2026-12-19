@@ -1,7 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 import { getApiBaseUrl } from './apiBaseUrl';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
-import { attachAxiosAuthInterceptor } from './axiosAuth';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 import { parseBlobError } from './errorUtils';
 
 async function parseAnalyticsBlobError(error: import('axios').AxiosError<unknown>): Promise<never> {
@@ -102,6 +102,7 @@ class AnalyticsAPI {
     });
 
     attachCorrelationInterceptor(this.api);
+    attachAuthRefreshInterceptor(this.api);
 
     attachAxiosAuthInterceptor(this.api, {
       getAccessToken: () => (typeof window !== 'undefined' ? localStorage.getItem('authToken') : null),

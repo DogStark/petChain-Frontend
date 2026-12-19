@@ -7,62 +7,84 @@
 | 1.0.x   | :white_check_mark: |
 | < 1.0   | :x:                |
 
+## Dependency Vulnerability Scanning
+
+Dependency vulnerabilities are scanned automatically in CI so known issues in npm packages cannot ship to production undetected.
+
+### CI audit (every pull request)
+
+- The `dependency-audit` GitHub Actions workflow runs `npm audit` for **both** `frontend/` and `backend/` on every pull request.
+- The check **fails** when any **high** or **critical** severity vulnerability is reported (`npm audit --audit-level=high`).
+- Medium and low findings are reported in the job log but do not fail the build.
+
+### Dependabot
+
+- Dependabot is enabled (`.github/dependabot.yml`) for the `frontend` and `backend` npm ecosystems.
+- Security updates are opened automatically as pull requests and are subject to the same audit gate.
+
+### Weekly scheduled scan
+
+- A scheduled workflow runs the audit weekly and posts the summary to the **security channel** (configured via the `SECURITY_SLACK_WEBHOOK` repository secret).
+
+### Allowlisting false positives
+
+False positives can be allowlisted so they do not block CI, but **only with a documented justification**:
+
+1. Add an entry to the `audit-allowlist.json` file at the repository root with the advisory ID, package name, and a written justification explaining why the finding does not apply.
+2. Reference the justification in the pull request that introduces the allowlist entry.
+3. Allowlist entries are reviewed periodically and removed once the advisory is resolved or no longer applies.
+
+Example entry:
+
+```json
+{
+  "advisories": [
+    {
+      "id": "GHSA-xxxx-xxxx-xxxx",
+      "package": "example-package",
+      "justification": "Vulnerable code path is not reachable in our usage; tracked in #1234."
+    }
+  ]
+}
+```
+
 ## Reporting a Vulnerability
 
-We take security vulnerabilities seriously. Please follow these steps:
+If you discover a security vulnerability, please report it responsibly by emailing the maintainers rather than opening a public issue. We aim to acknowledge reports within 48 hours.
 
-### 🔒 Private Disclosure
+## Zero-Knowledge Proof (ZKP) Flow
 
-**DO NOT** create a public GitHub issue for security vulnerabilities.
+This project uses zero-knowledge proofs to protect sensitive appointment and identity data. The full scheme, sequence diagram, protected fields, and a local demo command are documented in [`docs/ZKP.md`](docs/ZKP.md).
 
-Instead, please:
+### Summary
 
-1. **Email**: Send details to security@petchain.com
-2. **Telegram**: Contact [@llins_x](https://t.me/llins_x) privately
-3. **Include**:
-   - Description of the vulnerability
-   - Steps to reproduce
-   - Potential impact
-   - Suggested fix (if any)
+- **Circuit**: The ZKP circuit encodes the appointment/eligibility constraints (e.g., valid slot, authorized participant, non-revoked credential) without revealing the underlying private inputs.
+- **Prover**: Runs client-side (or in the backend prover service) to generate a proof from private witness data and public inputs.
+- **Verifier**: Verifies proofs on-chain via a Stellar smart contract, checking the proof against the public inputs before accepting state transitions.
 
-### 📋 What to Include
+### ZKP-Protected Data Fields
 
-- **Component**: Frontend, Backend, or Smart Contracts
-- **Severity**: Critical, High, Medium, Low
-- **Attack Vector**: Network, Local, Physical
-- **Proof of Concept**: Code or screenshots
+The following fields are treated as private witness inputs and are never revealed on-chain or in proof metadata:
 
-### ⏱️ Response Timeline
+- Patient/participant identity attributes (name, contact details, identifiers)
+- Credential/eligibility secrets
+- Appointment private notes and reason-for-visit
+- Any field marked `private` in the appointment payload schema
 
-- **Acknowledgment**: Within 24 hours
-- **Initial Assessment**: Within 72 hours  
-- **Status Updates**: Weekly until resolved
-- **Fix Timeline**: Based on severity
-  - Critical: 1-7 days
-  - High: 7-30 days
-  - Medium: 30-90 days
-  - Low: 90+ days
+### Local Proof Generation Demo
 
-### 🏆 Recognition
+To generate and verify a proof locally for testing:
 
-We appreciate security researchers and will:
-- Credit you in our security advisories (if desired)
-- Add you to our Hall of Fame
-- Consider bug bounties for significant findings
+```bash
+# From the repository root
+npm run zkp:demo
+```
 
-### 🛡️ Security Best Practices
+See `docs/ZKP.md` for prerequisites, expected output, and verification steps.
 
-**For Contributors:**
-- Never commit secrets or API keys
-- Use environment variables for sensitive data
-- Follow OWASP security guidelines
-- Keep dependencies updated
-- Use TypeScript strict mode
-- Validate all inputs
-- Implement proper authentication
-- Use HTTPS in production
-- Keep emergency QR scan analytics minimized: no raw IPs, no precise coordinates, no contact details, no user identifiers in analytics payloads
-- Only store coarse, consented location fields (for example country/region) when explicitly granted, and keep analytics retention bounded to 30 days
+## Supported Versions
+
+Security fixes are applied to the latest release on the default branch.
 
 ### 🔐 Authorization model (admin access)
 
@@ -129,40 +151,4 @@ When adding a new integration:
 
 ## CSRF defenses for cookie-authenticated state changes
 
-Because authentication cookies are `Secure`/`SameSite`-scoped, every state-changing request (`POST`, `PUT`, `PATCH`, `DELETE`) that relies on cookie auth must also be protected against cross-site request forgery. The frontend enforces this in `src/lib/api` and the route handlers under `src/pages/api`.
-
-### Origin / Referer validation
-
-- For cookie-authenticated mutations, the request `Origin` header must match the app's own origin (derived from the configured site URL / request host).
-- When `Origin` is absent (some same-origin form posts and older clients), the `Referer` origin is used as a fallback.
-- If neither header is present or the resolved origin does not match, the request is rejected with `403 Forbidden` before any mutation runs.
-- Safe methods (`GET`, `HEAD`, `OPTIONS`) are not subject to this check.
-
-### CSRF tokens
-
-- A per-session CSRF token is issued to the client and must be echoed back on cookie-authenticated mutations (via the `X-CSRF-Token` header or a form field).
-- Tokens are compared in constant time; missing or mismatched tokens are rejected with `403 Forbidden`.
-- This applies to profile, wallet, GDPR, notification, and admin mutations.
-
-### Testing expectations
-
-- Regression tests characterize the vulnerability first: a cross-site form post and a cross-site `fetch` (with a foreign `Origin`) must be rejected.
-- Same-origin requests with a valid token must continue to succeed, and missing/invalid tokens must fail with the documented error responses.
-- Authorization checks, TypeScript strictness, and existing error shapes are preserved; CSRF rejection happens before business logic and never leaks sensitive data in the response.
-
-### Contributor notes
-
-When adding a new cookie-authenticated mutation:
-
-1. Route it through the shared CSRF guard in `src/lib/api` rather than hand-rolling checks.
-2. Ensure the client sends the CSRF token on the request.
-3. Add a regression test covering both the cross-site rejection and the same-origin success path.
-
-**For Users:**
-- Keep your software updated
-- Use strong passwords
-- Enable two-factor authentication
-- Don't share private keys
-- Verify QR codes before scanning
-
-Thank you for helping keep PetChain secure! 🔐
+Because authentication cookies are `Secure`/`SameSite`-scoped, every state-changing request (`POST`, `PUT`, `PATCH`, `DELETE`) that relies on cookie auth must also be protected against cross-site request forgery. The frontend enforces this in `s
