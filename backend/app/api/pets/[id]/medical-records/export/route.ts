@@ -42,6 +42,13 @@ function formatDate(value: unknown): string {
   return d.toISOString().slice(0, 10);
 }
 
+function formatDateTime(value: unknown): string {
+  if (!value) return '';
+  const d = new Date(value as string | Date);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toISOString().replace('T', ' ').slice(0, 16);
+}
+
 /**
  * Encrypted medical notes are stored as ciphertext and must never be
  * exported in plaintext. Only the owner can decrypt them client-side.
@@ -58,6 +65,7 @@ function buildCsv(data: {
   allergies: any[];
   medications: any[];
   emergencyContacts: any[];
+  postVisitInstructions?: any[];
 }): string {
   const sections: string[] = [];
 
@@ -160,6 +168,18 @@ function buildCsv(data: {
     ),
   );
 
+  sections.push(
+    toCsvSection(
+      'Post-Visit Instructions',
+      ['Visit Date', 'Instructions', 'Acknowledged At'],
+      (data.postVisitInstructions ?? []).map((i) => [
+        formatDate(i.visitDate ?? i.createdAt),
+        i.instructions ?? i.content,
+        formatDateTime(i.acknowledgedAt),
+      ]),
+    ),
+  );
+
   return sections.join('\r\n');
 }
 
@@ -170,6 +190,7 @@ function buildPdfHtml(data: {
   allergies: any[];
   medications: any[];
   emergencyContacts: any[];
+  postVisitInstructions?: any[];
 }): string {
   const table = (headers: string[], rows: unknown[][]) => {
     if (!rows.length) return '<p class="empty">None recorded.</p>';
@@ -286,6 +307,16 @@ function buildPdfHtml(data: {
   ${table(
     ['Name', 'Relationship', 'Phone', 'Email'],
     data.emergencyContacts.map((c) => [c.name, c.relationship, c.phone, c.email]),
+  )}
+
+  <h2>Post-Visit Instructions</h2>
+  ${table(
+    ['Visit Date', 'Instructions', 'Acknowledged At'],
+    (data.postVisitInstructions ?? []).map((i) => [
+      formatDate(i.visitDate ?? i.createdAt),
+      i.instructions ?? i.content,
+      formatDateTime(i.acknowledgedAt),
+    ]),
   )}
 </body>
 </html>`;
@@ -447,6 +478,7 @@ export async function GET(
         allergies: true,
         medications: { include: { administrations: true } },
         emergencyContacts: true,
+        postVisitInstructions: true,
       },
     });
 
@@ -476,6 +508,7 @@ export async function GET(
       allergies: pet.allergies ?? [],
       medications: pet.medications ?? [],
       emergencyContacts: pet.emergencyContacts ?? [],
+      postVisitInstructions: pet.postVisitInstructions ?? [],
     };
 
     const safeName = String(pet.name ?? 'pet').replace(/[^a-zA-Z0-9_-]/g, '_');

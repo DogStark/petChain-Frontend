@@ -73,28 +73,9 @@ export interface EmergencyContact {
   email?: string;
 }
 
-export type ClinicalNoteReviewStatus =
-  | 'draft'
-  | 'under_review'
-  | 'approved'
-  | 'changes_requested';
-
-export interface ClinicalNoteReview {
-  status: ClinicalNoteReviewStatus;
-  submittedBy?: string;
-  reviewerName?: string;
-  reviewerRole?: string;
-  comments?: string;
-  reviewedAt?: string;
-}
-
-export interface ClinicalNoteRecord {
-  id?: string;
-  title?: string;
-  content?: string;
-  authorName?: string;
-  createdAt?: string;
-  review?: ClinicalNoteReview;
+  documents?: PetDocumentRecord[];
+  postVisitInstructions?: PostVisitInstructionRecord[];
+  clinicalNotes?: ClinicalNoteRecord[];
 }
 
 export interface MedicalRecordsExportData {
@@ -106,6 +87,8 @@ export interface MedicalRecordsExportData {
   medicationAdministrations?: MedicationAdministrationRecord[];
   labResults?: LabResultRecord[];
   emergencyContacts: EmergencyContact[];
+  documents?: PetDocumentRecord[];
+  postVisitInstructions?: PostVisitInstructionRecord[];
   clinicalNotes?: ClinicalNoteRecord[];
 }
 
@@ -162,6 +145,16 @@ const CSV_SECTIONS: Array<{
     key: 'emergencyContacts',
     title: 'Emergency Contacts',
     columns: ['name', 'relationship', 'phone', 'email'],
+  },
+  {
+    key: 'documents',
+    title: 'Documents',
+    columns: ['name', 'category', 'labels', 'uploadedAt'],
+  },
+  {
+    key: 'postVisitInstructions',
+    title: 'Post-Visit Instructions',
+    columns: ['visitDate', 'templateName', 'instructions', 'acknowledgedAt', 'acknowledgedBy'],
   },
 ];
 
@@ -308,7 +301,11 @@ export function buildMedicalRecordsCsv(data: MedicalRecordsExportData): string {
     const rows = (data[section.key] as Array<Record<string, unknown>>) || [];
     for (const row of rows) {
       const safeRow = redactEncryptedRow(row);
-      lines.push(section.columns.map((col) => escapeCsvValue(safeRow[col])).join(','));
+      const normalized: Record<string, unknown> = { ...safeRow };
+      if (section.key === 'documents' && Array.isArray(row.labels)) {
+        normalized.labels = (row.labels as string[]).join('; ');
+      }
+      lines.push(section.columns.map((col) => escapeCsvValue(normalized[col])).join(','));
     }
   }
 
@@ -373,13 +370,15 @@ export function buildMedicalRecordsHtml(data: MedicalRecordsExportData): string 
       </table>
     </section>`;
 
-  const sections = CSV_SECTIONS.map((section) =>
-    renderTable(
-      section.title,
-      section.columns,
-      (data[section.key] as Array<Record<string, unknown>>) || []
-    )
-  ).join('\n');
+  const sections = CSV_SECTIONS.map((section) => {
+    const rows = ((data[section.key] as Array<Record<string, unknown>>) || []).map((row) => {
+      if (section.key === 'documents' && Array.isArray(row.labels)) {
+        return { ...row, labels: (row.labels as string[]).join(', ') };
+      }
+      return row;
+    });
+    return renderTable(section.title, section.columns, rows);
+  }).join('\n');
 
   const clinicalNotesSection = data.clinicalNotes && data.clinicalNotes.length
     ? renderTable(
@@ -444,3 +443,10 @@ export function sendMedicalRecordsExport(
   res.setHeader('Content-Disposition', `inline; filename="${base}-medical-records.html"`);
   res.send(html);
 }
+
+export interface DuplicatePetCandidate {
+  id: string;
+  name: string;
+  species: s
+
+/* … truncated 1001 chars — edit only what you need near the top … */

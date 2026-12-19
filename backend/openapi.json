@@ -379,6 +379,85 @@
           }
         }
       }
+    },
+    "/pets/duplicates": {
+      "get": {
+        "summary": "List flagged duplicate pet profiles",
+        "description": "Returns pairs of pet profiles within the same household that are likely duplicates (matching name, breed, and date of birth) so the user can review them.",
+        "operationId": "listDuplicatePets",
+        "tags": ["pets"],
+        "responses": {
+          "200": {
+            "description": "Flagged duplicate pet pairs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/DuplicatePetPair" }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pets/duplicates/merge": {
+      "post": {
+        "summary": "Merge duplicate pet profiles",
+        "description": "Merges a duplicate pet profile into a canonical record. All medical history from both records is retained on the canonical record, and the duplicate is marked as merged (not hard-deleted) for audit purposes.",
+        "operationId": "mergeDuplicatePets",
+        "tags": ["pets"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PetMergeRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Duplicate merged into the canonical record",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PetMergeResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid merge request",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "Pet profile not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -412,6 +491,65 @@
             "type": "string",
             "description": "Security warning reminding the user to store the exported keystore file securely"
           }
+        }
+      },
+      "PetProfile": {
+        "type": "object",
+        "required": ["id", "name", "breed", "dateOfBirth", "status"],
+        "properties": {
+          "id": { "type": "string" },
+          "householdId": { "type": "string" },
+          "name": { "type": "string" },
+          "breed": { "type": "string" },
+          "dateOfBirth": { "type": "string", "format": "date" },
+          "status": {
+            "type": "string",
+            "enum": ["active", "merged"],
+            "description": "Merged duplicates are retained for audit rather than hard-deleted"
+          },
+          "mergedIntoPetId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Canonical pet id this record was merged into, if status is merged"
+          },
+          "medicalHistory": {
+            "type": "array",
+            "items": { "type": "object", "additionalProperties": true }
+          }
+        }
+      },
+      "DuplicatePetPair": {
+        "type": "object",
+        "required": ["canonical", "duplicate", "matchReason"],
+        "properties": {
+          "canonical": { "$ref": "#/components/schemas/PetProfile" },
+          "duplicate": { "$ref": "#/components/schemas/PetProfile" },
+          "matchReason": {
+            "type": "string",
+            "description": "Why the pair was flagged, e.g. matching name, breed, and date of birth within the same household"
+          }
+        }
+      },
+      "PetMergeRequest": {
+        "type": "object",
+        "required": ["canonicalPetId", "duplicatePetId"],
+        "properties": {
+          "canonicalPetId": {
+            "type": "string",
+            "description": "Pet profile that will be retained as the canonical record"
+          },
+          "duplicatePetId": {
+            "type": "string",
+            "description": "Pet profile to merge into the canonical record and mark as merged"
+          }
+        }
+      },
+      "PetMergeResponse": {
+        "type": "object",
+        "required": ["canonical", "mergedDuplicate"],
+        "properties": {
+          "canonical": { "$ref": "#/components/schemas/PetProfile" },
+          "mergedDuplicate": { "$ref": "#/components/schemas/PetProfile" }
         }
       },
       "MedicationDoseStatus": {
