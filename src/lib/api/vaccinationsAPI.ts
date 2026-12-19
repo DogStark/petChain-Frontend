@@ -2,6 +2,7 @@ import axios from 'axios';
 
 import { getApiBaseUrl } from './apiBaseUrl';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 
 export interface VaccinationRecord {
   id: string;
@@ -46,6 +47,7 @@ api.interceptors.request.use((config) => {
 });
 
 attachCorrelationInterceptor(api);
+attachAuthRefreshInterceptor(api);
 
 export const vaccinationsAPI = {
   async getByPetId(petId: string): Promise<VaccinationRecord[]> {

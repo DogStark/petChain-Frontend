@@ -11,6 +11,7 @@ import {
 } from 'recharts';
 import { Download } from 'lucide-react';
 import { formatCurrency } from '@/utils/formatCurrency';
+import { useChartTheme } from '@/contexts/ThemeContext';
 
 /** Revenue categories shown as stacked bars. */
 export const REVENUE_CATEGORIES = [
@@ -61,6 +62,7 @@ function exportToCsv(data: RevenueBreakdownPoint[]): void {
 }
 
 const FinancialReportChart: React.FC<FinancialReportChartProps> = ({ data, title = 'Revenue Breakdown' }) => {
+    const chart = useChartTheme();
     const totals = useMemo(
         () =>
             REVENUE_CATEGORIES.map((category) => ({
@@ -71,9 +73,9 @@ const FinancialReportChart: React.FC<FinancialReportChartProps> = ({ data, title
     );
 
     return (
-        <div className="bg-white/60 backdrop-blur-sm p-6 rounded-3xl shadow-lg border border-transparent hover:shadow-xl transition-all duration-300 hover:scale-[1.02]">
+        <div className="bg-white/60 dark:bg-slate-800/60 backdrop-blur-sm p-6 rounded-3xl shadow-lg border border-transparent hover:shadow-xl transition-all duration-300 hover:scale-[1.02]">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <h3 className="text-lg font-bold text-emerald-700">{title}</h3>
+                <h3 className="text-lg font-bold text-emerald-700 dark:text-emerald-300">{title}</h3>
                 <button
                     type="button"
                     onClick={() => exportToCsv(data)}
@@ -84,7 +86,7 @@ const FinancialReportChart: React.FC<FinancialReportChartProps> = ({ data, title
                     Export CSV
                 </button>
             </div>
-            <ul className="mb-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-gray-700">
+            <ul className="mb-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-gray-700 dark:text-slate-300">
                 {totals.map((category) => (
                     <li key={category.key}>
                         <span className="font-semibold" style={{ color: category.color }}>
@@ -105,15 +107,15 @@ const FinancialReportChart: React.FC<FinancialReportChartProps> = ({ data, title
                             bottom: 5,
                         }}
                     >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
-                        <XAxis dataKey="month" stroke="#6b7280" axisLine={false} tickLine={false} />
-                        <YAxis stroke="#6b7280" axisLine={false} tickLine={false} tickFormatter={(value) => formatCurrency(value)} />
+                        <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} vertical={false} />
+                        <XAxis dataKey="month" stroke={chart.axis} axisLine={false} tickLine={false} tick={{ fill: chart.axis }} />
+                        <YAxis stroke={chart.axis} axisLine={false} tickLine={false} tick={{ fill: chart.axis }} tickFormatter={(value) => formatCurrency(value)} />
                         <Tooltip
-                            contentStyle={{ backgroundColor: '#fff', borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)' }}
+                            contentStyle={{ backgroundColor: chart.tooltipBackground, color: chart.tooltipText, borderRadius: '12px', border: 'none', boxShadow: chart.tooltipShadow }}
                             formatter={(value: number | string) => [formatCurrency(value), undefined]}
-                            cursor={{ fill: 'rgba(0,0,0,0.05)' }}
+                            cursor={{ fill: chart.cursor }}
                         />
-                        <Legend wrapperStyle={{ paddingTop: '20px' }} iconType="circle" />
+                        <Legend wrapperStyle={{ paddingTop: '20px', color: chart.tooltipText }} iconType="circle" />
                         {REVENUE_CATEGORIES.map((category, index) => (
                             <Bar
                                 key={category.key}

@@ -9,6 +9,7 @@ import {
   TouchTextarea,
   TouchButton,
 } from '@/components/TouchUI';
+import { useAllergyConflicts, type AllergyConflict } from '@/hooks/useAllergyConflicts';
 import { useAnnouncement } from '@/hooks/useAnnouncement';
 import { useHaptic } from '@/hooks/useHaptic';
 import {
@@ -18,11 +19,13 @@ import {
   type UpcomingAppointmentView,
   type AppointmentRecurrence,
 } from '@/lib/api/appointmentsAPI';
+import { clinicsAPI } from '@/lib/api/clinicsAPI';
 import {
   validateNotFuture,
   validateDateOrdering,
 } from '@/lib/validation/dateValidation';
 import type { AppointmentType } from '@/types/appointments';
+import type { ClinicService } from '@/types/clinic';
 
 interface BookingModalProps {
   onClose: () => void;
@@ -34,7 +37,11 @@ interface BookingModalProps {
   initialAppointmentType?: AppointmentType;
   /** Phone number from the user's profile, used to pre-fill SMS reminders. */
   initialPhoneNumber?: string;
+  /** Known allergens keyed by pet ID, checked against the clinic's treatments. */
+  petAllergies?: Record<string, string[]>;
 }
+
+const NO_PET_ALLERGIES: Record<string, string[]> = {};
 
 const APPOINTMENT_TYPES: { value: AppointmentType; label: string; color: string }[] = [
   { value: 'Checkup', label: 'Checkup', color: 'bg-green-100 text-green-700 border-green-200' },
@@ -81,6 +88,7 @@ export default function BookingModal({
   initialClinicName,
   initialAppointmentType,
   initialPhoneNumber,
+  petAllergies = NO_PET_ALLERGIES,
 }: BookingModalProps) {
   const { trigger } = useHaptic();
   const { announce } = useAnnouncement();
@@ -108,6 +116,8 @@ export default function BookingModal({
   const [occurrences, setOccurrences] = useState(4);
   const [availabilityByPet, setAvailabilityByPet] = useState<Record<string, boolean>>({});
   const [isCheckingAvailability, setIsCheckingAvailability] = useState(false);
+  const [clinicServices, setClinicServices] = useState<ClinicService[]>([]);
+  const [allergyAcknowledged, setAllergyAcknowledged] = useState(false);
 
   // Keep the phone number in sync if the profile value arrives after mount.
   useEffect(() => {
@@ -115,6 +125,40 @@ export default function BookingModal({
       setPhoneNumber(initialPhoneNumber);
     }
   }, [initialPhoneNumber, phoneNumber]);
+
+  // Load the clinic's treatments so they can be checked against pet allergies
+  useEffect(() => {
+    if (!initialClinicId) {
+      setClinicServices([]);
+      return;
+    }
+    let cancelled = false;
+    clinicsAPI
+      .getClinicById(initialClinicId)
+      .then((clinic) => {
+        if (!cancelled) setClinicServices(clinic.services);
+      })
+      .catch(() => {
+        if (!cancelled) setClinicServices([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialClinicId]);
+
+  const allergyConflicts = useAllergyConflicts(
+    petAllergies,
+    formData.petIds,
+    clinicServices,
+  );
+
+  // A new allergy warning must be acknowledged again, even if an earlier one was accepted
+  const allergyConflictKey = allergyConflicts
+    .map((c) => `${c.petId}:${c.allergen}:${c.treatment}`)
+    .join('|');
+  useEffect(() => {
+    setAllergyAcknowledged(false);
+  }, [allergyConflictKey]);
 
   const recurringDates = React.useMemo(() => {
     if (recurrence === 'none' || !formData.date) return [];
@@ -161,19 +205,13 @@ export default function BookingModal({
     if (formData.notes.length > NOTES_MAX_LENGTH) {
       next.notes = `Notes must be ${NOTES_MAX_LENGTH} characters or fewer`;
     }
-    }
     const orderingErrors = validateDateOrdering({
       appointmentDate: formData.date,
     });
     Object.assign(next, orderingErrors);
     setErrors(next);
     return Object.keys(next).length === 0;
-    if (smsOptIn && !phoneNumber.trim()) {
-      next.phoneNumber = 'Please enter a phone number for SMS reminders';
-    }
-    if (formData.notes.length > NOTES_MAX_LENGTH) {
-      next.notes = `Notes must be ${NOTES_MAX_LENGTH} characters or fewer`;
-    }
+  }, [formData, initialClinicId, phoneNumber, smsOptIn]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -183,6 +221,10 @@ export default function BookingModal({
       return;
     }
     if (petConflicts.length > 0 && !overrideConflict) {
+      trigger('error');
+      return;
+    }
+    if (allergyConflicts.length > 0 && !allergyAcknowledged) {
       trigger('error');
       return;
     }
@@ -271,8 +313,8 @@ export default function BookingModal({
       const apptEnd = new Date(apptStart.getTime() + (entry.appointment.duration ?? 30) * 60 * 1000);
       return selectedStart < apptEnd && selectedEnd > apptStart;
     });
-    setPetConflict(conflict ?? null);
-  }, [formData.petId, formData.date, formData.time, upcomingAppointments]);
+    setPetConflicts(conflicts);
+  }, [formData.petIds, formData.date, formData.time, upcomingAppointments]);
 
   const handleNotesChange = (value: string) => {
     const nextValue = value.slice(0, NOTES_MAX_LENGTH);
@@ -303,7 +345,6 @@ export default function BookingModal({
             onClick={onClose}
             className="rounded p-1 text-gray-500 hover:bg-gray-100"
             aria-label="Close booking modal"
-            className="rounded p-1 text-gray-500 hover:bg-gray-100"
           >
             <X className="h-5 w-5" />
           </button>
@@ -332,12 +373,12 @@ export default function BookingModal({
             </label>
             <TouchSelect
               id="booking-pet"
-              value={formData.petId}
-              onChange={(value) => setFormData((prev) => ({ ...prev, petId: value }))}
+              value={formData.petIds[0] ?? ''}
+              onChange={(value) => setFormData((prev) => ({ ...prev, petIds: value ? [value] : [] }))}
               options={PET_OPTIONS}
-              aria-invalid={Boolean(errors.petId)}
+              aria-invalid={Boolean(errors.petIds)}
             />
-            {errors.petId && <p className="mt-1 text-sm text-red-600">{errors.petId}</p>}
+            {errors.petIds && <p className="mt-1 text-sm text-red-600">{errors.petIds}</p>}
           </div>
 
           {!initialClinicId && (
@@ -415,7 +456,7 @@ export default function BookingModal({
             {errors.notes && <p className="mt-1 text-sm text-red-600">{errors.notes}</p>}
           </div>
 
-          {petConflict && !overrideConflict && (
+          {petConflicts.length > 0 && !overrideConflict && (
             <div className="rounded-lg border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800">
               <p>
                 This pet already has an appointment around this time. Do you want to book anyway?
@@ -427,6 +468,34 @@ export default function BookingModal({
               >
                 Book anyway
               </button>
+            </div>
+          )}
+
+          {allergyConflicts.length > 0 && (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+            >
+              <p className="font-medium">Possible allergy conflict</p>
+              <ul className="mt-1 list-disc space-y-1 pl-5">
+                {allergyConflicts.map((conflict: AllergyConflict) => (
+                  <li key={`${conflict.petId}-${conflict.allergen}-${conflict.treatment}`}>
+                    {conflict.treatment} may contain {conflict.allergen}, a known allergen for{' '}
+                    {PET_OPTIONS.find((pet) => pet.value === conflict.petId)?.label ?? 'this pet'}.
+                  </li>
+                ))}
+              </ul>
+              {allergyAcknowledged ? (
+                <p className="mt-2 text-xs text-red-700">Acknowledged. You can proceed with booking.</p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAllergyAcknowledged(true)}
+                  className="mt-2 rounded bg-red-600 px-3 py-1 text-white hover:bg-red-700"
+                >
+                  I understand, proceed anyway
+                </button>
+              )}
             </div>
           )}
 
@@ -475,7 +544,7 @@ export default function BookingModal({
             </TouchButton>
             <TouchButton
               type="submit"
-              disabled={isSubmitting || isCheckingAvailability || unavailablePets.length > 0}
+              disabled={isSubmitting || isCheckingAvailability}
             >
               {isSubmitting ? 'Booking…' : 'Book Appointment'}
             </TouchButton>

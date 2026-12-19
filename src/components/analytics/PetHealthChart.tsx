@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from 'recharts';
+import { useChartTheme } from '@/contexts/ThemeContext';
 
 interface PetHealthRecord {
   id: string;
@@ -208,6 +209,7 @@ const PetHealthChart: React.FC<PetHealthChartProps> = ({
   drilldownEndpoint = '/api/analytics/pet-health-records',
   fetchImpl = fetch,
 }) => {
+  const chart = useChartTheme();
   const [selectedStatus, setSelectedStatus] = useState<string | null>(null);
   const [records, setRecords] = useState<PetHealthRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -289,8 +291,8 @@ const PetHealthChart: React.FC<PetHealthChartProps> = ({
   };
 
   return (
-    <div className="bg-white/60 backdrop-blur-sm p-6 rounded-3xl shadow-lg border border-transparent hover:shadow-xl transition-all duration-300 hover:scale-[1.02]">
-      <h3 className="text-lg font-bold mb-4 text-blue-700">Pet Health Distribution</h3>
+    <div className="bg-white/60 dark:bg-slate-800/60 backdrop-blur-sm p-6 rounded-3xl shadow-lg border border-transparent hover:shadow-xl transition-all duration-300 hover:scale-[1.02]">
+      <h3 className="text-lg font-bold mb-4 text-blue-700 dark:text-blue-300">Pet Health Distribution</h3>
       <div className="h-64">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
@@ -317,8 +319,16 @@ const PetHealthChart: React.FC<PetHealthChartProps> = ({
                 />
               ))}
             </Pie>
-            <Tooltip />
-            <Legend layout="vertical" verticalAlign="middle" align="right" />
+            <Tooltip
+              contentStyle={{
+                backgroundColor: chart.tooltipBackground,
+                color: chart.tooltipText,
+                borderRadius: '8px',
+                border: 'none',
+                boxShadow: chart.tooltipShadow,
+              }}
+            />
+            <Legend layout="vertical" verticalAlign="middle" align="right" wrapperStyle={{ color: chart.tooltipText }} />
           </PieChart>
         </ResponsiveContainer>
       </div>
@@ -331,7 +341,7 @@ const PetHealthChart: React.FC<PetHealthChartProps> = ({
             onClick={() => void openDrilldown(entry.name)}
             disabled={loading}
             aria-label={`Open authorized ${entry.name} records`}
-            className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-left text-sm text-gray-700 transition hover:border-blue-200 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            className="w-full rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-left text-sm text-gray-700 dark:text-slate-200 transition hover:border-blue-200 hover:bg-blue-50 dark:hover:border-slate-500 dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {entry.name} · {entry.value} record{entry.value === 1 ? '' : 's'}
           </button>
@@ -348,16 +358,16 @@ const PetHealthChart: React.FC<PetHealthChartProps> = ({
           <div
             ref={dialogRef}
             tabIndex={-1}
-            className="max-h-[80vh] w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-xl outline-none"
+            className="max-h-[80vh] w-full max-w-lg overflow-hidden rounded-2xl bg-white dark:bg-slate-800 shadow-xl outline-none"
           >
-            <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
-              <h4 id="pet-health-drilldown-title" className="text-lg font-semibold text-gray-900">
+            <div className="flex items-center justify-between border-b border-gray-200 dark:border-slate-700 px-4 py-3">
+              <h4 id="pet-health-drilldown-title" className="text-lg font-semibold text-gray-900 dark:text-slate-100">
                 {selectedEntry?.name ?? 'Authorized'} records
               </h4>
               <button
                 type="button"
                 onClick={closeDialog}
-                className="rounded-md px-2 py-1 text-sm text-gray-600 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="rounded-md px-2 py-1 text-sm text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 aria-label="Close records dialog"
               >
                 Close
@@ -365,16 +375,16 @@ const PetHealthChart: React.FC<PetHealthChartProps> = ({
             </div>
 
             <div className="max-h-[60vh] overflow-y-auto p-4">
-              {loading && <p className="text-sm text-gray-600">Loading authorized records…</p>}
+              {loading && <p className="text-sm text-gray-600 dark:text-slate-400">Loading authorized records…</p>}
 
               {!loading && error && (
-                <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">
+                <p role="alert" className="rounded-md bg-red-50 dark:bg-red-900/20 p-3 text-sm text-red-700 dark:text-red-300">
                   {error}
                 </p>
               )}
 
               {!loading && !error && empty && (
-                <p className="text-sm text-gray-700">
+                <p className="text-sm text-gray-700 dark:text-slate-300">
                   No authorized records are available for this aggregate view.
                 </p>
               )}
@@ -382,15 +392,15 @@ const PetHealthChart: React.FC<PetHealthChartProps> = ({
               {!loading && !error && !empty && records.length > 0 && (
                 <ul className="space-y-3" aria-label={`${selectedEntry?.name ?? 'Selected'} authorized records`}>
                   {records.map((record) => (
-                    <li key={record.id} className="rounded-lg border border-gray-200 p-3">
+                    <li key={record.id} className="rounded-lg border border-gray-200 dark:border-slate-700 p-3">
                       <div className="flex items-center justify-between gap-3">
-                        <h5 className="font-medium text-gray-900">{record.title}</h5>
+                        <h5 className="font-medium text-gray-900 dark:text-slate-100">{record.title}</h5>
                         {record.date && (
-                          <span className="text-xs text-gray-500">{record.date}</span>
+                          <span className="text-xs text-gray-500 dark:text-slate-400">{record.date}</span>
                         )}
                       </div>
                       {record.petName && (
-                        <p className="mt-1 text-sm text-gray-600">Pet: {record.petName}</p>
+                        <p className="mt-1 text-sm text-gray-600 dark:text-slate-400">Pet: {record.petName}</p>
                       )}
                     </li>
                   ))}

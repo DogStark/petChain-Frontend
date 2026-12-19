@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+/**
+ * @jest-environment node
+ */
 import { ApiClient, ApiError } from "./client";
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -10,7 +12,7 @@ function jsonResponse(status: number, body: unknown): Response {
 
 describe("ApiClient", () => {
   it("attaches the bearer token from auth hooks", async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse(200, { ok: true }));
+    const fetchImpl = jest.fn(async () => jsonResponse(200, { ok: true }));
     const client = new ApiClient({
       fetchImpl: fetchImpl as unknown as typeof fetch,
       auth: { getAccessToken: () => "token-1", refresh: async () => null },
@@ -24,12 +26,12 @@ describe("ApiClient", () => {
 
   it("performs a single refresh for concurrent 401 responses and retries all callers", async () => {
     let token = "expired";
-    const refresh = vi.fn(async () => {
+    const refresh = jest.fn(async () => {
       token = "fresh";
       return token;
     });
 
-    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+    const fetchImpl = jest.fn(async (_url: string, init: RequestInit) => {
       const auth = new Headers(init.headers).get("Authorization");
       if (auth === "Bearer expired") return jsonResponse(401, { message: "expired" });
       return jsonResponse(200, { ok: true });
@@ -64,7 +66,7 @@ describe("ApiClient", () => {
   });
 
   it("raises auth error when refresh fails", async () => {
-    const onAuthFailure = vi.fn();
+    const onAuthFailure = jest.fn();
     const client = new ApiClient({
       fetchImpl: (async () => jsonResponse(401, {})) as unknown as typeof fetch,
       auth: { getAccessToken: () => "expired", refresh: async () => null, onAuthFailure },
@@ -76,7 +78,7 @@ describe("ApiClient", () => {
 
   it("supports AbortSignal cancellation", async () => {
     const controller = new AbortController();
-    const fetchImpl = vi.fn(
+    const fetchImpl = jest.fn(
       (_url: string, init: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
           init.signal?.addEventListener("abort", () =>

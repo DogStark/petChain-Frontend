@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Download, Share2, ExternalLink } from 'lucide-react';
 import { qrcodeAPI, QRCodeRecord } from '@/lib/api/qrcodeAPI';
+import { downloadQRCode, QRDownloadFormat } from '@/lib/downloads/qrDownload';
 import { EmergencyPassOptions } from './EmergencyPassOptions';
 
 interface EmergencyQRProps {
@@ -11,6 +12,8 @@ interface EmergencyQRProps {
 
 export const EmergencyQR: React.FC<EmergencyQRProps> = ({ petId, petName }) => {
   const [record, setRecord] = useState<QRCodeRecord | null>(null);
+  const [format, setFormat] = useState<QRDownloadFormat>('png');
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -29,27 +32,16 @@ export const EmergencyQR: React.FC<EmergencyQRProps> = ({ petId, petName }) => {
 
   const emergencyUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/pets/${petId}/emergency`;
 
-  const downloadQR = () => {
-    const svg = document.querySelector(`#qr-${petId}`);
-    if (!svg) return;
+  const downloadQR = async () => {
+    const svg = document.getElementById(`qr-${petId}`);
+    if (!(svg instanceof SVGSVGElement)) return;
 
-    const svgData = new XMLSerializer().serializeToString(svg);
-    const canvas: HTMLCanvasElement = document.createElement('canvas');
-    const ctx: CanvasRenderingContext2D | null = canvas.getContext('2d');
-    const img: HTMLImageElement = new Image();
-
-    img.onload = () => {
-      canvas.width = img.width;
-      canvas.height = img.height;
-      ctx?.drawImage(img, 0, 0);
-      const pngFile: string = canvas.toDataURL('image/png');
-      const downloadLink: HTMLAnchorElement = document.createElement('a');
-      downloadLink.download = `${petName}-emergency-qr.png`;
-      downloadLink.href = pngFile;
-      downloadLink.click();
-    };
-
-    img.src = 'data:image/svg+xml;base64,' + btoa(svgData);
+    setDownloadError(null);
+    try {
+      await downloadQRCode({ svgElement: svg, petName, petId, format });
+    } catch {
+      setDownloadError(`Could not create the ${format.toUpperCase()} file. Please try again.`);
+    }
   };
 
   return (
@@ -80,6 +72,15 @@ export const EmergencyQR: React.FC<EmergencyQRProps> = ({ petId, petName }) => {
       </div>
 
       <div className="flex gap-3 w-full">
+        <select
+          aria-label="QR code file format"
+          value={format}
+          onChange={(e) => setFormat(e.target.value as QRDownloadFormat)}
+          className="rounded-full border border-gray-200 px-3 py-3 text-sm font-semibold text-gray-700 bg-white"
+        >
+          <option value="png">PNG</option>
+          <option value="svg">SVG</option>
+        </select>
         <button
           onClick={downloadQR}
           className="flex-1 flex items-center justify-center gap-2 bg-gray-900 text-white rounded-full py-3 text-sm font-semibold hover:bg-gray-800 transition-all"
@@ -95,6 +96,11 @@ export const EmergencyQR: React.FC<EmergencyQRProps> = ({ petId, petName }) => {
           <ExternalLink size={16} /> Preview
         </a>
       </div>
+      {downloadError && (
+        <p role="alert" className="text-xs text-red-600 -mt-4">
+          {downloadError}
+        </p>
+      )}
 
       <EmergencyPassOptions
         petId={petId}

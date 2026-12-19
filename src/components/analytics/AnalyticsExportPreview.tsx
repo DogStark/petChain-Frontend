@@ -99,13 +99,13 @@ export default function AnalyticsExportPreview({
 
   return (
     <Dialog isOpen={isOpen} onClose={onClose} titleId={TITLE_ID} className="w-full max-w-3xl">
-      <div className="max-h-[85vh] w-full overflow-y-auto rounded-3xl bg-white p-6 shadow-xl md:p-8">
+      <div className="max-h-[85vh] w-full overflow-y-auto rounded-3xl bg-white dark:bg-slate-800 p-6 shadow-xl md:p-8">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 id={TITLE_ID} className="text-2xl font-bold text-blue-700">
+            <h2 id={TITLE_ID} className="text-2xl font-bold text-blue-700 dark:text-blue-300">
               Export preview
             </h2>
-            <p className="mt-1 text-sm text-gray-600">
+            <p className="mt-1 text-sm text-gray-600 dark:text-slate-400">
               Review exactly what this report contains before downloading it.
             </p>
           </div>
@@ -113,17 +113,17 @@ export default function AnalyticsExportPreview({
             type="button"
             onClick={onClose}
             aria-label="Close export preview"
-            className="rounded-full p-2 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700"
+            className="rounded-full p-2 text-gray-500 dark:text-slate-400 transition-colors hover:bg-gray-100 hover:text-gray-800 dark:hover:bg-slate-700 dark:hover:text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
-        <section aria-label="Export date range" className="mt-6 rounded-2xl bg-blue-50 p-4">
-          <h3 className="text-sm font-semibold uppercase tracking-wide text-blue-800">
+        <section aria-label="Export date range" className="mt-6 rounded-2xl bg-blue-50 dark:bg-slate-900/60 p-4">
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-blue-800 dark:text-blue-200">
             Date range included
           </h3>
-          <p className="mt-1 text-lg font-semibold text-gray-900" data-testid="export-date-range">
+          <p className="mt-1 text-lg font-semibold text-gray-900 dark:text-slate-100" data-testid="export-date-range">
             {dateRange
               ? `${dateRange.startDate} to ${dateRange.endDate} (${dateRange.days} ${
                   dateRange.days === 1 ? 'day' : 'days'
@@ -135,7 +135,7 @@ export default function AnalyticsExportPreview({
         <div
           role="status"
           aria-live="polite"
-          className="mt-4 rounded-2xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-800"
+          className="mt-4 rounded-2xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-900/60 p-4 text-sm text-gray-800 dark:text-slate-200"
           data-testid="export-privacy-status"
         >
           {message ??
@@ -147,22 +147,22 @@ export default function AnalyticsExportPreview({
         <section aria-label="Include personal data" className="mt-6">
           <label
             htmlFor="include-personal-data"
-            className="flex cursor-pointer items-start gap-3 rounded-2xl border border-gray-200 p-4 hover:bg-gray-50"
+            className="flex cursor-pointer items-start gap-3 rounded-2xl border border-gray-200 dark:border-slate-700 p-4 hover:bg-gray-50 dark:hover:bg-slate-700/50"
           >
             <input
               id="include-personal-data"
               type="checkbox"
-              className="mt-1 h-5 w-5 rounded border-gray-300 text-blue-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+              className="mt-1 h-5 w-5 rounded border-gray-300 dark:border-slate-500 dark:bg-slate-900 text-blue-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
               checked={includeRequested}
               disabled={requesting}
               onChange={(event) => handleToggle(event.target.checked)}
               aria-describedby={HELP_ID}
             />
             <span>
-              <span className="block font-semibold text-gray-900">
+              <span className="block font-semibold text-gray-900 dark:text-slate-100">
                 Include personal data (unmasked identifiers)
               </span>
-              <span id={HELP_ID} className="mt-1 block text-sm text-gray-600">
+              <span id={HELP_ID} className="mt-1 block text-sm text-gray-600 dark:text-slate-400">
                 A separate step from downloading. The server decides whether this account may
                 export personal data; if it declines, the report stays masked.
               </span>
@@ -171,13 +171,13 @@ export default function AnalyticsExportPreview({
         </section>
 
         {!analyticsExport ? (
-          <p className="mt-6 text-sm text-gray-700" data-testid="export-preview-empty">
+          <p className="mt-6 text-sm text-gray-700 dark:text-slate-300" data-testid="export-preview-empty">
             No analytics data is loaded, so there is nothing to preview or download.
           </p>
         ) : (
           <>
             <section aria-label="Export fields" className="mt-6">
-              <h3 className="text-lg font-semibold text-gray-900">
+              <h3 className="text-lg font-semibold text-gray-900 dark:text-slate-100">
                 Fields included ({fieldRows.length})
               </h3>
               <div className="mt-3 overflow-x-auto">
@@ -187,37 +187,37 @@ export default function AnalyticsExportPreview({
                   </caption>
                   <thead>
                     <tr>
-                      <th scope="col" className="border-b border-gray-300 px-3 py-2 font-bold">
+                      <th scope="col" className="border-b border-gray-300 dark:border-slate-600 px-3 py-2 font-bold dark:text-slate-100">
                         Section
                       </th>
-                      <th scope="col" className="border-b border-gray-300 px-3 py-2 font-bold">
+                      <th scope="col" className="border-b border-gray-300 dark:border-slate-600 px-3 py-2 font-bold dark:text-slate-100">
                         Field
                       </th>
-                      <th scope="col" className="border-b border-gray-300 px-3 py-2 font-bold">
+                      <th scope="col" className="border-b border-gray-300 dark:border-slate-600 px-3 py-2 font-bold dark:text-slate-100">
                         Key
                       </th>
-                      <th scope="col" className="border-b border-gray-300 px-3 py-2 font-bold">
+                      <th scope="col" className="border-b border-gray-300 dark:border-slate-600 px-3 py-2 font-bold dark:text-slate-100">
                         Personal data
                       </th>
                     </tr>
                   </thead>
                   <tbody>
                     {fieldRows.map((row) => (
-                      <tr key={row.id} className="odd:bg-gray-50">
-                        <th scope="row" className="border-b border-gray-200 px-3 py-2 font-medium">
+                      <tr key={row.id} className="odd:bg-gray-50 dark:odd:bg-slate-900/40">
+                        <th scope="row" className="border-b border-gray-200 dark:border-slate-700 px-3 py-2 font-medium dark:text-slate-100">
                           {row.section}
                         </th>
-                        <td className="border-b border-gray-200 px-3 py-2">{row.field.label}</td>
-                        <td className="border-b border-gray-200 px-3 py-2 font-mono text-xs">
+                        <td className="border-b border-gray-200 dark:border-slate-700 px-3 py-2 dark:text-slate-200">{row.field.label}</td>
+                        <td className="border-b border-gray-200 dark:border-slate-700 px-3 py-2 font-mono text-xs dark:text-slate-200">
                           {row.field.key}
                         </td>
-                        <td className="border-b border-gray-200 px-3 py-2">
+                        <td className="border-b border-gray-200 dark:border-slate-700 px-3 py-2 dark:text-slate-200">
                           {row.field.containsPersonalData ? (
-                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
+                            <span className="rounded-full bg-amber-100 dark:bg-amber-900/40 px-2 py-0.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
                               Yes — masked unless authorised
                             </span>
                           ) : (
-                            <span className="text-xs text-gray-600">No</span>
+                            <span className="text-xs text-gray-600 dark:text-slate-400">No</span>
                           )}
                         </td>
                       </tr>
@@ -229,7 +229,7 @@ export default function AnalyticsExportPreview({
 
             {isEmpty ? (
               <p
-                className="mt-6 rounded-2xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-800"
+                className="mt-6 rounded-2xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-900/60 p-4 text-sm text-gray-800 dark:text-slate-200"
                 role="status"
                 data-testid="export-preview-no-rows"
               >
@@ -237,7 +237,7 @@ export default function AnalyticsExportPreview({
               </p>
             ) : (
               <section aria-label="Sample rows" className="mt-6">
-                <h3 className="text-lg font-semibold text-gray-900">
+                <h3 className="text-lg font-semibold text-gray-900 dark:text-slate-100">
                   Sample rows {personalDataIncluded ? '' : '(identifiers masked)'}
                 </h3>
                 {analyticsExport.sections
@@ -257,7 +257,7 @@ export default function AnalyticsExportPreview({
                                 <th
                                   key={current.key}
                                   scope="col"
-                                  className="border-b border-gray-300 px-3 py-2 font-bold"
+                                  className="border-b border-gray-300 dark:border-slate-600 px-3 py-2 font-bold dark:text-slate-100"
                                 >
                                   {current.label}
                                 </th>
@@ -266,11 +266,11 @@ export default function AnalyticsExportPreview({
                           </thead>
                           <tbody>
                             {visibleRows.map((row, rowIndex) => (
-                              <tr key={`${section.id}-row-${rowIndex}`} className="odd:bg-gray-50">
+                              <tr key={`${section.id}-row-${rowIndex}`} className="odd:bg-gray-50 dark:odd:bg-slate-900/40">
                                 {section.fields.map((current) => (
                                   <td
                                     key={current.key}
-                                    className="border-b border-gray-200 px-3 py-2"
+                                    className="border-b border-gray-200 dark:border-slate-700 px-3 py-2 dark:text-slate-200"
                                   >
                                     {row[current.key] ?? ''}
                                   </td>
@@ -279,7 +279,7 @@ export default function AnalyticsExportPreview({
                             ))}
                           </tbody>
                         </table>
-                        <p className="mt-1 text-xs text-gray-500">
+                        <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">
                           Showing {visibleRows.length} of {section.rows.length}{' '}
                           {section.rows.length === 1 ? 'row' : 'rows'}.
                         </p>
@@ -293,7 +293,7 @@ export default function AnalyticsExportPreview({
               <button
                 type="button"
                 onClick={onClose}
-                className="cursor-pointer rounded-full border border-gray-300 bg-white px-6 py-3 text-sm font-semibold text-gray-800 transition-colors hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+                className="cursor-pointer rounded-full border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-6 py-3 text-sm font-semibold text-gray-800 dark:text-slate-100 transition-colors hover:bg-gray-100 dark:hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
               >
                 Cancel
               </button>

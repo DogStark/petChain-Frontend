@@ -8,7 +8,7 @@ jest.mock('axios', () => ({
     patch: jest.fn(),
     put: jest.fn(),
     delete: jest.fn(),
-    interceptors: { request: { use: jest.fn() } },
+    interceptors: { request: { use: jest.fn() }, response: { use: jest.fn() } },
   })),
 }));
 

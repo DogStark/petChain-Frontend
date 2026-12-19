@@ -14,9 +14,11 @@ export interface PetDetails {
 export interface VaccinationRecord {
   name: string;
   dateAdministered: string;
+  batchNumber?: string;
   nextDueDate?: string;
   administeredBy?: string;
   notes?: string;
+  encrypted?: boolean;
 }
 
 export interface SurgeryRecord {
@@ -25,6 +27,7 @@ export interface SurgeryRecord {
   surgeon?: string;
   clinic?: string;
   notes?: string;
+  encrypted?: boolean;
 }
 
 export interface AllergyRecord {
@@ -32,6 +35,7 @@ export interface AllergyRecord {
   reaction?: string;
   severity?: string;
   diagnosedDate?: string;
+  encrypted?: boolean;
 }
 
 export interface MedicationRecord {
@@ -41,6 +45,25 @@ export interface MedicationRecord {
   startDate?: string;
   endDate?: string;
   prescribedBy?: string;
+  encrypted?: boolean;
+}
+
+export interface LabResultRecord {
+  testName: string;
+  result: string;
+  referenceRange?: string;
+  date?: string;
+  notes?: string;
+}
+
+export type MedicationDoseStatus = 'given' | 'skipped' | 'due' | 'overdue';
+
+export interface MedicationAdministrationRecord {
+  medicationName: string;
+  date: string;
+  status: MedicationDoseStatus;
+  dosage?: string;
+  notes?: string;
 }
 
 export interface EmergencyContact {
@@ -50,34 +73,9 @@ export interface EmergencyContact {
   email?: string;
 }
 
-export const DOCUMENT_CATEGORIES = [
-  'Insurance',
-  'Adoption',
-  'X-Ray',
-  'Lab Report',
-  'Prescription',
-  'Other',
-] as const;
-
-export type DocumentCategory = (typeof DOCUMENT_CATEGORIES)[number];
-
-export interface PetDocumentRecord {
-  id: string;
-  name: string;
-  category?: DocumentCategory;
-  labels?: string[];
-  uploadedAt?: string;
-  url?: string;
-}
-
-export interface PostVisitInstructionRecord {
-  id: string;
-  visitId?: string;
-  visitDate?: string;
-  instructions: string;
-  templateName?: string;
-  acknowledgedAt?: string;
-  acknowledgedBy?: string;
+  documents?: PetDocumentRecord[];
+  postVisitInstructions?: PostVisitInstructionRecord[];
+  clinicalNotes?: ClinicalNoteRecord[];
 }
 
 export interface MedicalRecordsExportData {
@@ -86,12 +84,27 @@ export interface MedicalRecordsExportData {
   surgeries: SurgeryRecord[];
   allergies: AllergyRecord[];
   medications: MedicationRecord[];
+  medicationAdministrations?: MedicationAdministrationRecord[];
+  labResults?: LabResultRecord[];
   emergencyContacts: EmergencyContact[];
   documents?: PetDocumentRecord[];
   postVisitInstructions?: PostVisitInstructionRecord[];
+  clinicalNotes?: ClinicalNoteRecord[];
 }
 
 export type ExportFormat = 'pdf' | 'csv';
+
+const REVIEW_STATUS_LABELS: Record<ClinicalNoteReviewStatus, string> = {
+  draft: 'Draft',
+  under_review: 'Under Review',
+  approved: 'Approved',
+  changes_requested: 'Changes Requested',
+};
+
+function formatReviewStatus(status?: ClinicalNoteReviewStatus): string {
+  if (!status) return REVIEW_STATUS_LABELS.draft;
+  return REVIEW_STATUS_LABELS[status] || status;
+}
 
 const CSV_SECTIONS: Array<{
   key: keyof Omit<MedicalRecordsExportData, 'pet'>;
@@ -101,7 +114,7 @@ const CSV_SECTIONS: Array<{
   {
     key: 'vaccinations',
     title: 'Vaccinations',
-    columns: ['name', 'dateAdministered', 'nextDueDate', 'administeredBy', 'notes'],
+    columns: ['name', 'dateAdministered', 'batchNumber', 'nextDueDate', 'administeredBy', 'notes'],
   },
   {
     key: 'surgeries',
@@ -119,6 +132,16 @@ const CSV_SECTIONS: Array<{
     columns: ['name', 'dosage', 'frequency', 'startDate', 'endDate', 'prescribedBy'],
   },
   {
+    key: 'medicationAdministrations',
+    title: 'Medication Administration History',
+    columns: ['medicationName', 'date', 'status', 'dosage', 'notes'],
+  },
+  {
+    key: 'labResults',
+    title: 'Lab Results',
+    columns: ['testName', 'result', 'referenceRange', 'date', 'notes'],
+  },
+  {
     key: 'emergencyContacts',
     title: 'Emergency Contacts',
     columns: ['name', 'relationship', 'phone', 'email'],
@@ -134,6 +157,84 @@ const CSV_SECTIONS: Array<{
     columns: ['visitDate', 'templateName', 'instructions', 'acknowledgedAt', 'acknowledgedBy'],
   },
 ];
+
+const ENCRYPTED_PLACEHOLDER = '[Encrypted note - decryption key required]';
+
+/**
+ * Required fields per medical record type. Records missing any of these
+ * fields are flagged for the data-quality review queue.
+ */
+export const REQUIRED_RECORD_FIELDS: Record<string, string[]> = {
+  vaccination: ['name', 'dateAdministered', 'batchNumber'],
+  labResult: ['testName', 'result', 'referenceRange'],
+  surgery: ['procedure', 'date'],
+  allergy: ['allergen'],
+  medication: ['name', 'dosage'],
+};
+
+export type MedicalRecordType = keyof typeof REQUIRED_RECORD_FIELDS;
+
+export interface DataQualityFlag {
+  recordType: MedicalRecordType;
+  recordId?: string;
+  petId?: string;
+  missingFields: string[];
+}
+
+function isMissing(value: unknown): boolean {
+  return value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
+}
+
+/**
+ * Returns the list of required fields that are missing from a record.
+ * An empty array means the record is complete.
+ */
+export function getMissingRequiredFields(
+  recordType: MedicalRecordType,
+  record: Record<string, unknown>
+): string[] {
+  const required = REQUIRED_RECORD_FIELDS[recordType] || [];
+  return required.filter((field) => isMissing(record[field]));
+}
+
+/**
+ * Flags a record for the data-quality queue when required fields are missing.
+ * Returns null when the record is complete.
+ */
+export function flagIncompleteRecord(
+  recordType: MedicalRecordType,
+  record: Record<string, unknown>,
+  meta: { recordId?: string; petId?: string } = {}
+): DataQualityFlag | null {
+  const missingFields = getMissingRequiredFields(recordType, record);
+  if (missingFields.length === 0) return null;
+  return {
+    recordType,
+    recordId: meta.recordId,
+    petId: meta.petId,
+    missingFields,
+  };
+}
+
+/**
+ * Scans a full medical-records payload and returns data-quality flags for
+ * every incomplete record, suitable for populating the review queue.
+ */
+export function collectDataQualityFlags(data: MedicalRecordsExportData): DataQualityFlag[] {
+  const flags: DataQualityFlag[] = [];
+  const scan = (recordType: MedicalRecordType, rows: Array<Record<string, unknown>> | undefined) => {
+    for (const row of rows || []) {
+      const flag = flagIncompleteRecord(recordType, row, { petId: data.pet.id });
+      if (flag) flags.push(flag);
+    }
+  };
+  scan('vaccination', data.vaccinations as unknown as Array<Record<string, unknown>>);
+  scan('labResult', data.labResults as unknown as Array<Record<string, unknown>>);
+  scan('surgery', data.surgeries as unknown as Array<Record<string, unknown>>);
+  scan('allergy', data.allergies as unknown as Array<Record<string, unknown>>);
+  scan('medication', data.medications as unknown as Array<Record<string, unknown>>);
+  return flags;
+}
 
 function escapeCsvValue(value: unknown): string {
   if (value === null || value === undefined) return '';
@@ -156,6 +257,19 @@ function escapeHtml(value: unknown): string {
 
 function sanitizeFilename(name: string): string {
   return name.replace(/[^a-z0-9-_]+/gi, '_').replace(/^_+|_+$/g, '') || 'pet';
+}
+
+/**
+ * Encrypted notes are stored as ciphertext and must never be rendered in
+ * plaintext exports. Replace their content with a placeholder so the export
+ * does not leak sensitive data or expose raw ciphertext.
+ */
+function redactEncryptedRow(row: Record<string, unknown>): Record<string, unknown> {
+  if (!row.encrypted) return row;
+  const redacted: Record<string, unknown> = { ...row };
+  if ('notes' in redacted) redacted.notes = ENCRYPTED_PLACEHOLDER;
+  if ('reaction' in redacted) redacted.reaction = ENCRYPTED_PLACEHOLDER;
+  return redacted;
 }
 
 /**
@@ -186,11 +300,34 @@ export function buildMedicalRecordsCsv(data: MedicalRecordsExportData): string {
     lines.push(section.columns.join(','));
     const rows = (data[section.key] as Array<Record<string, unknown>>) || [];
     for (const row of rows) {
-      const normalized: Record<string, unknown> = { ...row };
+      const safeRow = redactEncryptedRow(row);
+      const normalized: Record<string, unknown> = { ...safeRow };
       if (section.key === 'documents' && Array.isArray(row.labels)) {
         normalized.labels = (row.labels as string[]).join('; ');
       }
       lines.push(section.columns.map((col) => escapeCsvValue(normalized[col])).join(','));
+    }
+  }
+
+  if (data.clinicalNotes && data.clinicalNotes.length) {
+    lines.push('');
+    lines.push('Clinical Notes');
+    lines.push('title,authorName,createdAt,reviewStatus,reviewerName,reviewComments,reviewedAt,content');
+    for (const note of data.clinicalNotes) {
+      lines.push(
+        [
+          note.title,
+          note.authorName,
+          note.createdAt,
+          formatReviewStatus(note.review?.status),
+          note.review?.reviewerName,
+          note.review?.comments,
+          note.review?.reviewedAt,
+          note.content,
+        ]
+          .map((value) => escapeCsvValue(value))
+          .join(',')
+      );
     }
   }
 
@@ -200,17 +337,17 @@ export function buildMedicalRecordsCsv(data: MedicalRecordsExportData): string {
 /**
  * Builds a printable HTML document suitable for PDF generation/printing.
  * Includes pet details, vaccination history, surgery records, allergies,
- * current medications, and emergency contacts.
+ * current medications, medication administration history, and emergency contacts.
  */
 export function buildMedicalRecordsHtml(data: MedicalRecordsExportData): string {
   const renderTable = (title: string, columns: string[], rows: Array<Record<string, unknown>>) => {
     const header = columns.map((c) => `<th>${escapeHtml(c)}</th>`).join('');
     const body = rows.length
       ? rows
-          .map(
-            (row) =>
-              `<tr>${columns.map((c) => `<td>${escapeHtml(row[c])}</td>`).join('')}</tr>`
-          )
+          .map((row) => {
+            const safeRow = redactEncryptedRow(row);
+            return `<tr>${columns.map((c) => `<td>${escapeHtml(safeRow[c])}</td>`).join('')}</tr>`;
+          })
           .join('')
       : `<tr><td colspan="${columns.length}">No records</td></tr>`;
     return `<section><h2>${escapeHtml(title)}</h2><table><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table></section>`;
@@ -243,6 +380,23 @@ export function buildMedicalRecordsHtml(data: MedicalRecordsExportData): string 
     return renderTable(section.title, section.columns, rows);
   }).join('\n');
 
+  const clinicalNotesSection = data.clinicalNotes && data.clinicalNotes.length
+    ? renderTable(
+        'Clinical Notes',
+        ['title', 'authorName', 'createdAt', 'reviewStatus', 'reviewerName', 'reviewComments', 'reviewedAt', 'content'],
+        data.clinicalNotes.map((note) => ({
+          title: note.title,
+          authorName: note.authorName,
+          createdAt: note.createdAt,
+          reviewStatus: formatReviewStatus(note.review?.status),
+          reviewerName: note.review?.reviewerName,
+          reviewComments: note.review?.comments,
+          reviewedAt: note.review?.reviewedAt,
+          content: note.content,
+        }))
+      )
+    : '';
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -262,6 +416,7 @@ export function buildMedicalRecordsHtml(data: MedicalRecordsExportData): string 
   <h1>Medical Records: ${escapeHtml(pet.name)}</h1>
   ${petDetails}
   ${sections}
+  ${clinicalNotesSection}
 </body>
 </html>`;
 }
