@@ -83,6 +83,113 @@
           }
         }
       }
+    },
+    "/medical-records/data-quality": {
+      "get": {
+        "summary": "List incomplete medical records in the data-quality queue",
+        "description": "Returns medical records flagged as missing required fields (e.g. a vaccination without a batch number or a lab result without a reference range) so an admin or vet can review and complete them.",
+        "operationId": "listDataQualityRecords",
+        "tags": ["medical-records"],
+        "responses": {
+          "200": {
+            "description": "Data-quality queue retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataQualityQueueResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - admin or vet role required",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/medical-records/data-quality/{recordId}/dismiss": {
+      "post": {
+        "summary": "Dismiss a record from the data-quality queue",
+        "description": "Removes an incomplete medical record from the data-quality queue and records the reason for dismissal.",
+        "operationId": "dismissDataQualityRecord",
+        "tags": ["medical-records"],
+        "parameters": [
+          {
+            "name": "recordId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Identifier of the medical record to dismiss"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DataQualityDismissRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Record dismissed from the data-quality queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataQualityItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dismissal reason is required",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - admin or vet role required",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "Medical record not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -115,6 +222,61 @@
           "warning": {
             "type": "string",
             "description": "Security warning reminding the user to store the exported keystore file securely"
+          }
+        }
+      },
+      "DataQualityItem": {
+        "type": "object",
+        "required": ["recordId", "recordType", "missingFields", "editUrl"],
+        "properties": {
+          "recordId": {
+            "type": "string",
+            "description": "Identifier of the incomplete medical record"
+          },
+          "recordType": {
+            "type": "string",
+            "description": "Type of medical record (e.g. vaccination, lab_result)"
+          },
+          "missingFields": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Names of the required fields that are missing from the record"
+          },
+          "editUrl": {
+            "type": "string",
+            "description": "Link to the edit form for completing the record"
+          },
+          "dismissed": {
+            "type": "boolean",
+            "description": "Whether the record has been dismissed from the queue"
+          },
+          "dismissReason": {
+            "type": "string",
+            "description": "Reason recorded when the record was dismissed"
+          }
+        }
+      },
+      "DataQualityQueueResponse": {
+        "type": "object",
+        "required": ["items", "count"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/DataQualityItem" }
+          },
+          "count": {
+            "type": "integer",
+            "description": "Number of incomplete records in the queue, used for the vet dashboard badge"
+          }
+        }
+      },
+      "DataQualityDismissRequest": {
+        "type": "object",
+        "required": ["reason"],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Reason for dismissing the record from the data-quality queue"
           }
         }
       },
