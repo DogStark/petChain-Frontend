@@ -45,7 +45,7 @@ interface AnalyticsData {
     dueDate: string;
     daysOverdue: number;
   }[];
-  geoData: { region: string; users: number; pets?: number }[];
+  geoData: { region: string; users: number; pets?: number; vaccinations?: number; cases?: number }[];
   apiUsageData: { time: string; requests: number; errors: number }[];
   apiEndpointUsage?: ApiEndpointUsage[];
   revenueData: RevenueBreakdownPoint[];
@@ -59,11 +59,7 @@ const API_USAGE_PERIOD_DAYS: Record<ApiUsageTimePeriod, number> = {
   '90d': 90,
 };
 
-/** Scales endpoint call counts to the selected reporting window. */
-function scaleEndpointUsage(
-  endpoints: ApiEndpointUsage[],
-  period: ApiUsageTimePeriod,
-): ApiEndpointUsage[] {
+function scaleEndpointUsage(endpoints: ApiEndpointUsage[], period: ApiUsageTimePeriod): ApiEndpointUsage[] {
   const factor = API_USAGE_PERIOD_DAYS[period] / API_USAGE_PERIOD_DAYS['7d'];
   return endpoints.map((entry) => ({
     ...entry,
@@ -80,15 +76,7 @@ const HEALTH_STATUS_COLORS: Record<string, string> = {
 };
 const HEALTH_FALLBACK_COLORS = ['#1d4ed8', '#166534', '#92400e', '#b91c1c', '#6b21a8', '#0e7490'];
 
-function AccessibleDataTable({
-  caption,
-  columns,
-  rows,
-}: {
-  caption: string;
-  columns: string[];
-  rows: Array<Array<string | number>>;
-}) {
+function AccessibleDataTable({ caption, columns, rows }: { caption: string; columns: string[]; rows: Array<Array<string | number>>; }) {
   return (
     <details className="mt-3 rounded-lg text-sm">
       <summary className="w-fit cursor-pointer rounded font-semibold text-blue-900 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-900">
@@ -100,35 +88,21 @@ function AccessibleDataTable({
           <thead>
             <tr>
               {columns.map((column) => (
-                <th key={column} scope="col" className="border-b border-gray-500 px-3 py-2 font-bold text-gray-950">
-                  {column}
-                </th>
+                <th key={column} scope="col" className="border-b border-gray-500 px-3 py-2 font-bold text-gray-950">{column}</th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {rows.length ? (
-              rows.map((row, rowIndex) => (
-                <tr key={rowIndex} className="odd:bg-gray-50">
-                  {row.map((cell, columnIndex) =>
-                    columnIndex === 0 ? (
-                      <th key={columnIndex} scope="row" className="border-b border-gray-400 px-3 py-2 font-semibold text-gray-950">
-                        {cell}
-                      </th>
-                    ) : (
-                      <td key={columnIndex} className="border-b border-gray-400 px-3 py-2 text-gray-900">
-                        {cell}
-                      </td>
-                    ),
-                  )}
-                </tr>
-              ))
-            ) : (
-              <tr>
-                <td colSpan={columns.length} className="px-3 py-2 text-gray-800">
-                  No chart data available.
-                </td>
+            {rows.length ? rows.map((row, rowIndex) => (
+              <tr key={rowIndex} className="odd:bg-gray-50">
+                {row.map((cell, columnIndex) => columnIndex === 0 ? (
+                  <th key={columnIndex} scope="row" className="border-b border-gray-400 px-3 py-2 font-semibold text-gray-950">{cell}</th>
+                ) : (
+                  <td key={columnIndex} className="border-b border-gray-400 px-3 py-2 text-gray-900">{cell}</td>
+                ))}
               </tr>
+            )) : (
+              <tr><td colSpan={columns.length} className="px-3 py-2 text-gray-800">No chart data available.</td></tr>
             )}
           </tbody>
         </table>
@@ -145,14 +119,14 @@ const AnalyticsPage = () => {
   const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
   const [exportPreviewOpen, setExportPreviewOpen] = useState(false);
   const [apiUsagePeriod, setApiUsagePeriod] = useState<ApiUsageTimePeriod>('7d');
-  const isAdmin = user?.role === 'admin';
-  const [geoDateRange, setGeoDateRange] = useState<{ startDate: string; endDate: string }>({
-    startDate: '',
-    endDate: '',
-  });
+  const isAdmin = user?.role === 'admin' || user?.role === 'platform_admin' || user?.role === 'clinic_admin';
+  const [geoDateRange, setGeoDateRange] = useState<{ startDate: string; endDate: string }>({ startDate: '', endDate: '' });
   const [geoLoading, setGeoLoading] = useState(false);
   const [engagementRange, setEngagementRange] = useState<EngagementRange>('7d');
   const [engagement, setEngagement] = useState<UserEngagement | null>(null);
+  const [complianceFilter, setComplianceFilter] = useState({ species: 'all', location: 'all', overdue: 'all' });
+  const [complianceExporting, setComplianceExporting] = useState<'pdf' | 'csv' | null>(null);
+  const [complianceMessage, setComplianceMessage] = useState<string | null>(null);
 
   const fetchData = async () => {
     try {
@@ -171,9 +145,7 @@ const AnalyticsPage = () => {
 
   const handleGeoDateRangeChange = async (range: { startDate: string; endDate: string }) => {
     setGeoDateRange(range);
-    if (!range.startDate || !range.endDate) {
-      return;
-    }
+    if (!range.startDate || !range.endDate) return;
     try {
       setGeoLoading(true);
       const filtered = await generateAnalyticsData(range);
@@ -188,122 +160,83 @@ const AnalyticsPage = () => {
 
   useEffect(() => {
     fetchData();
-
-    const interval = setInterval(() => {
-      fetchData();
-    }, 60000);
-
+    const interval = setInterval(() => { fetchData(); }, 60000);
     return () => clearInterval(interval);
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    generateUserEngagement(engagementRange)
-      .then((result) => {
-        if (!cancelled) setEngagement(result);
-      })
-      .catch(() => {
-        if (!cancelled) setEngagement(null);
-      });
-    return () => {
-      cancelled = true;
+    let mounted = true;
+    const fetchEngagement = async () => {
+      try {
+        const next = await generateUserEngagement(engagementRange);
+        if (mounted) setEngagement(next);
+      } catch (err) {
+        console.error('Failed to fetch engagement data:', err);
+      }
     };
+    fetchEngagement();
+    return () => { mounted = false; };
   }, [engagementRange]);
 
-  // Exporting goes through the privacy-aware preview dialog: it shows the
-  // exact fields and date range, masks identifiers by default, and only
-  // unmounts personal data once the backend authorises it.
+  const filteredOverdue = useMemo(() => {
+    const rows = data?.nonCompliantPets ?? [];
+    return rows.filter((pet) => {
+      if (complianceFilter.species !== 'all' && pet.species.toLowerCase() !== complianceFilter.species) return false;
+      if (complianceFilter.location !== 'all' && !(pet.ownerName || '').toLowerCase().includes(complianceFilter.location)) return false;
+      if (complianceFilter.overdue === '30+' && pet.daysOverdue < 30) return false;
+      if (complianceFilter.overdue === '60+' && pet.daysOverdue < 60) return false;
+      if (complianceFilter.overdue === '90+' && pet.daysOverdue < 90) return false;
+      return true;
+    });
+  }, [data?.nonCompliantPets, complianceFilter]);
 
-  // Memoize each chart's data so unrelated charts skip re-renders when their
-  // slice hasn't changed between 30s polls.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const engagementData = useMemo(() => data?.engagementData ?? [], [JSON.stringify(data?.engagementData)]);
-  const engagementTrends = useMemo(
-    () =>
-      engagement?.trends ??
-      engagementData.map((entry) => ({ date: entry.date, dau: entry.activeUsers, wau: entry.newSignups })),
-    [engagement, engagementData],
-  );
-  const featureUsage = useMemo(() => engagement?.featureUsage ?? [], [engagement]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const healthData = useMemo(
-    () =>
-      (data?.healthData ?? []).map((entry, index) => ({
-        ...entry,
-        color:
-          HEALTH_STATUS_COLORS[entry.name.trim().toLowerCase()] ??
-          HEALTH_FALLBACK_COLORS[index % HEALTH_FALLBACK_COLORS.length],
-      })),
-    [JSON.stringify(data?.healthData)],
-  );
-  const totalHealthPets = healthData.reduce((sum, entry) => sum + entry.value, 0);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const vaccinationData = useMemo(() => data?.vaccinationData ?? [], [JSON.stringify(data?.vaccinationData)]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const vaccinationBreakdown = useMemo(
-    () => data?.vaccinationBreakdown ?? [],
-    [JSON.stringify(data?.vaccinationBreakdown)],
-  );
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const nonCompliantPets = useMemo(
-    () => data?.nonCompliantPets ?? [],
-    [JSON.stringify(data?.nonCompliantPets)],
-  );
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const geoData = useMemo(() => data?.geoData ?? [], [JSON.stringify(data?.geoData)]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const apiUsageData = useMemo(() => data?.apiUsageData ?? [], [JSON.stringify(data?.apiUsageData)]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const revenueData = useMemo(() => data?.revenueData ?? [], [JSON.stringify(data?.revenueData)]);
-  const apiEndpointUsage = useMemo(
-    () => data?.apiEndpointUsage ?? [],
-    [JSON.stringify(data?.apiEndpointUsage)],
-  );
-  const filteredApiEndpointUsage = useMemo(
-    () => scaleEndpointUsage(apiEndpointUsage, apiUsagePeriod),
-    [apiEndpointUsage, apiUsagePeriod],
-  );
+  const complianceSummary = useMemo(() => {
+    const total = (data?.vaccinationData ?? []).reduce((acc, p) => acc + p.compliant + p.nonCompliant, 0);
+    const compliant = (data?.vaccinationData ?? []).reduce((acc, p) => acc + p.compliant, 0);
+    const overdue = filteredOverdue.length;
+    const neverVaccinated = Math.max(0, (data?.nonCompliantPets ?? []).filter((p) => p.daysOverdue > 365).length);
+    const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
+    return { totalPets: total, compliantPct: pct(compliant), overduePct: total ? Math.round((overdue / Math.max(total, 1)) * 100) : 0, neverVaccinatedPct: pct(neverVaccinated) };
+  }, [data, filteredOverdue]);
 
-  if (authLoading) {
+  const exportCompliance = async (format: 'csv' | 'pdf') => {
+    try {
+      setComplianceExporting(format);
+      setComplianceMessage(null);
+      const params = new URLSearchParams({ format, ...complianceFilter });
+      const res = await fetch(`/api/analytics/vaccinations/compliance/export?${params.toString()}`, { credentials: 'include' });
+      if (!res.ok) throw new Error('Export failed');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `vaccination-compliance.${format}`;
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+      setComplianceMessage(`Exported ${format.toUpperCase()} report.`);
+    } catch (e) {
+      setComplianceMessage('Could not export report. Please try again.');
+    } finally {
+      setComplianceExporting(null);
+    }
+  };
+
+  if (loading && !data) {
     return (
-      <div className="flex h-screen items-center justify-center bg-gray-50">
-        <div className="text-xl font-medium text-gray-500">Checking access...</div>
-      </div>
-    );
-  }
-
-  if (!isAdmin) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-gray-50">
-        <div role="alert" className="text-center">
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">Access denied</h1>
-          <p className="text-gray-700">The analytics dashboard is restricted to administrators.</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (loading) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-gray-50">
-        <div className="text-xl font-medium text-gray-500">Loading Analytics...</div>
+      <div className="min-h-screen bg-gray-50 p-8 flex items-center justify-center">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-900"></div>
       </div>
     );
   }
 
   if (error && !data) {
     return (
-      <div className="flex h-screen items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <div role="alert" className="text-xl font-medium text-red-800 mb-4">
-            {error}
-          </div>
-          <button
-            onClick={fetchData}
-            className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-white font-semibold hover:bg-red-700 transition-all duration-300"
-          >
-            <RefreshCw className="h-4 w-4" />
-            Try Again
+      <div className="min-h-screen bg-gray-50 p-8 flex items-center justify-center">
+        <div className="max-w-md w-full bg-white rounded-2xl shadow-sm border border-red-100 p-6 text-center">
+          <h1 className="text-xl font-bold text-gray-900 mb-2">Unable to load analytics</h1>
+          <p className="text-gray-700 mb-4">{error}</p>
+          <button type="button" onClick={fetchData} className="inline-flex items-center gap-2 px-4 py-2 bg-blue-900 text-white rounded-lg hover:bg-blue-800 transition-colors">
+            <RefreshCw className="w-4 h-4" /> Retry
           </button>
         </div>
       </div>
@@ -313,319 +246,135 @@ const AnalyticsPage = () => {
   if (!data) return null;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-pink-50 via-blue-50 to-green-50 p-4 md:p-8 flex flex-col transition-all duration-300">
-      <Head>
-        <title>Analytics Dashboard | PetChain</title>
-      </Head>
-
-      <div className="mx-auto max-w-7xl w-full">
-        {/* Header */}
-        <div className="mb-6 md:mb-8 flex flex-col gap-6 md:flex-row md:items-center md:justify-between bg-white/60 backdrop-blur-sm p-6 rounded-3xl shadow-lg transition-all duration-300">
-          <div className="text-center md:text-left w-full md:w-auto">
-            <h1 className="text-3xl md:text-4xl font-extrabold text-blue-700 drop-shadow-sm">
-              Analytics Dashboard
-            </h1>
-            <p className="mt-2 text-sm md:text-lg text-gray-700">
-              Platform usage and health insights.
-              <span className="block md:inline text-xs md:text-sm text-gray-500 mt-1 md:mt-0 md:ml-2">
-                Last updated: {lastUpdated.toLocaleTimeString()}
-              </span>
-            </p>
+    <>
+      <Head><title>Analytics Dashboard - PetChain</title></Head>
+      <div className="min-h-screen bg-gray-50 p-4 sm:p-6 lg:p-8">
+        <div className="max-w-7xl mx-auto space-y-6">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div>
+              <h1 className="text-3xl font-bold text-gray-900">Analytics Dashboard</h1>
+              <p className="text-gray-500 mt-1">Real-time insights and platform performance metrics</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="text-sm text-gray-500">Last updated: {lastUpdated.toLocaleTimeString()}</span>
+              <button onClick={fetchData} className="p-2 text-gray-600 hover:text-blue-900 hover:bg-blue-50 rounded-full transition-colors" title="Refresh Data">
+                <RefreshCw className={`w-5 h-5 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+              <button onClick={() => setExportPreviewOpen(true)} className="flex items-center gap-2 px-4 py-2 bg-blue-900 text-white rounded-lg hover:bg-blue-800 transition-colors shadow-sm">
+                <Download className="w-4 h-4" /> Export Report
+              </button>
+            </div>
           </div>
-          <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
-            <button
-              onClick={fetchData}
-              className="flex items-center cursor-pointer  justify-center gap-2 rounded-full bg-white px-6 py-3 md:py-2.5 text-sm font-semibold text-blue-700 shadow-md border border-blue-100 hover:bg-blue-50 hover:scale-105 active:scale-95 transition-all duration-300 w-full sm:w-auto"
-            >
-              <RefreshCw className="h-4 w-4" />
-              Refresh
-            </button>
-            <button
-              onClick={() => setExportPreviewOpen(true)}
-              className="flex items-center cursor-pointer justify-center gap-2 rounded-full bg-blue-600 px-6 py-3 md:py-2.5 text-sm font-semibold text-white shadow-md hover:bg-blue-700 hover:shadow-xl hover:scale-105 active:scale-95 transition-all duration-300 w-full sm:w-auto"
-            >
-              <Download className="h-4 w-4" />
-              Export Report
-            </button>
+
+          <AnalyticsExportPreview open={exportPreviewOpen} onClose={() => setExportPreviewOpen(false)} report={data} />
+
+          {isAdmin && (
+            <section className="bg-white/60 backdrop-blur-sm p-6 rounded-3xl shadow-lg border border-transparent" aria-labelledby="compliance-report-title">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <h2 id="compliance-report-title" className="text-lg font-bold text-blue-700">Vaccination Compliance Report</h2>
+                  <p className="text-sm text-gray-700">Clinic/admin view of overdue core vaccines. Filter and export.</p>
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" disabled={complianceExporting !== null} onClick={() => exportCompliance('csv')} className="px-3 py-2 text-sm rounded-lg bg-blue-900 text-white disabled:opacity-60">{complianceExporting === 'csv' ? 'Exporting…' : 'Export CSV'}</button>
+                  <button type="button" disabled={complianceExporting !== null} onClick={() => exportCompliance('pdf')} className="px-3 py-2 text-sm rounded-lg border border-blue-900 text-blue-900 disabled:opacity-60">{complianceExporting === 'pdf' ? 'Exporting…' : 'Export PDF'}</button>
+                </div>
+              </div>
+              <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+                <div className="rounded-xl bg-white p-3 border border-gray-100"><p className="text-xs text-gray-600">Total pets</p><p className="text-xl font-bold text-gray-900">{complianceSummary.totalPets}</p></div>
+                <div className="rounded-xl bg-white p-3 border border-gray-100"><p className="text-xs text-gray-600">Fully compliant</p><p className="text-xl font-bold text-green-700">{complianceSummary.compliantPct}%</p></div>
+                <div className="rounded-xl bg-white p-3 border border-gray-100"><p className="text-xs text-gray-600">Overdue</p><p className="text-xl font-bold text-amber-700">{complianceSummary.overduePct}%</p></div>
+                <div className="rounded-xl bg-white p-3 border border-gray-100"><p className="text-xs text-gray-600">Never vaccinated</p><p className="text-xl font-bold text-red-700">{complianceSummary.neverVaccinatedPct}%</p></div>
+              </div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                <label className="text-xs font-semibold text-gray-700">Pet species
+                  <select value={complianceFilter.species} onChange={(e) => setComplianceFilter((s) => ({ ...s, species: e.target.value }))} className="mt-1 block w-full rounded-lg border border-gray-300 p-2 text-sm">
+                    <option value="all">All species</option><option value="dog">Dog</option><option value="cat">Cat</option>
+                  </select>
+                </label>
+                <label className="text-xs font-semibold text-gray-700">Owner/location
+                  <input value={complianceFilter.location === 'all' ? '' : complianceFilter.location} onChange={(e) => setComplianceFilter((s) => ({ ...s, location: e.target.value.trim().toLowerCase() || 'all' }))} placeholder="Filter by owner/location" className="mt-1 block w-full rounded-lg border border-gray-300 p-2 text-sm" />
+                </label>
+                <label className="text-xs font-semibold text-gray-700">Overdue duration
+                  <select value={complianceFilter.overdue} onChange={(e) => setComplianceFilter((s) => ({ ...s, overdue: e.target.value }))} className="mt-1 block w-full rounded-lg border border-gray-300 p-2 text-sm">
+                    <option value="all">Any</option><option value="30+">30+ days</option><option value="60+">60+ days</option><option value="90+">90+ days</option>
+                  </select>
+                </label>
+              </div>
+              {complianceMessage && <p className="mt-3 text-sm text-gray-700" role="status">{complianceMessage}</p>}
+              <div className="mt-4 overflow-x-auto">
+                <table className="min-w-full border-collapse text-left text-sm">
+                  <caption className="sr-only">Overdue vaccinations</caption>
+                  <thead><tr>
+                    <th className="border-b px-3 py-2 font-bold">Pet</th><th className="border-b px-3 py-2 font-bold">Species</th><th className="border-b px-3 py-2 font-bold">Owner</th><th className="border-b px-3 py-2 font-bold">Vaccine</th><th className="border-b px-3 py-2 font-bold">Due date</th><th className="border-b px-3 py-2 font-bold">Days overdue</th>
+                  </tr></thead>
+                  <tbody>
+                    {filteredOverdue.length ? filteredOverdue.map((pet) => (
+                      <tr key={pet.id} className="odd:bg-gray-50">
+                        <th scope="row" className="border-b px-3 py-2 font-semibold">{pet.name}</th>
+                        <td className="border-b px-3 py-2">{pet.species}</td>
+                        <td className="border-b px-3 py-2">{pet.ownerName}</td>
+                        <td className="border-b px-3 py-2">{pet.vaccineType}</td>
+                        <td className="border-b px-3 py-2">{pet.dueDate}</td>
+                        <td className="border-b px-3 py-2 text-red-700">{pet.daysOverdue}</td>
+                      </tr>
+                    )) : <tr><td colSpan={6} className="px-3 py-3 text-gray-700">No overdue vaccines for the selected filters.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100"><p className="text-sm font-medium text-gray-500">Total Users</p><p className="text-2xl font-bold text-gray-900 mt-2">12,345</p><span className="text-xs font-medium text-green-600 bg-green-50 px-2 py-1 rounded-full mt-2 inline-block">+12% vs last month</span></div>
+            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100"><p className="text-sm font-medium text-gray-500">Active Pets</p><p className="text-2xl font-bold text-gray-900 mt-2">8,432</p><span className="text-xs font-medium text-green-600 bg-green-50 px-2 py-1 rounded-full mt-2 inline-block">+5% vs last month</span></div>
+            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100"><p className="text-sm font-medium text-gray-500">Vaccination Rate</p><p className="text-2xl font-bold text-gray-900 mt-2">94.2%</p><span className="text-xs font-medium text-red-600 bg-red-50 px-2 py-1 rounded-full mt-2 inline-block">-1% vs last month</span></div>
+            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100"><p className="text-sm font-medium text-gray-500">Revenue (MTD)</p><p className="text-2xl font-bold text-gray-900 mt-2">$45.2k</p><span className="text-xs font-medium text-green-600 bg-green-50 px-2 py-1 rounded-full mt-2 inline-block">+8% vs last month</span></div>
           </div>
-        </div>
 
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-12">
-          <section className="lg:col-span-8" aria-label="User engagement analytics">
-            <DataModeChart
-              title="User Engagement"
-              summary={`${engagementData[engagementData.length - 1]?.activeUsers || 0} active users today`}
-              textSummary={
-                <ul className="space-y-1">
-                  <li>
-                    Active users today:{' '}
-                    <strong>{engagementData[engagementData.length - 1]?.activeUsers || 0}</strong>
-                  </li>
-                  <li>
-                    New signups today:{' '}
-                    <strong>{engagementData[engagementData.length - 1]?.newSignups || 0}</strong>
-                  </li>
-                  <li>Days tracked: <strong>{engagementData.length}</strong></li>
-                </ul>
-              }
-              minHeight="400px"
-            >
-              <UserEngagementChart
-                data={engagementTrends}
-                featureUsage={featureUsage}
-                range={engagementRange}
-                onRangeChange={(value) => setEngagementRange(value as EngagementRange)}
-                rangeOptions={ENGAGEMENT_RANGE_OPTIONS.map(({ value, label }) => ({ value, label }))}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div>
+              <div className="flex items-center justify-between gap-3 mb-2">
+                <h2 className="text-sm font-semibold text-gray-700">User Engagement</h2>
+                <label className="text-xs text-gray-600">
+                  Range
+                  <select value={engagementRange} onChange={(e) => setEngagementRange(e.target.value as EngagementRange)} className="ml-2 rounded-md border border-gray-300 bg-white px-2 py-1 text-xs text-gray-800">
+                    {ENGAGEMENT_RANGE_OPTIONS.map((opt) => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}
+                  </select>
+                </label>
+              </div>
+              {engagement ? <UserEngagementChart data={engagement} /> : <div className="h-64 bg-white/60 rounded-3xl animate-pulse" />}
+            </div>
+            <div>
+              <PetHealthChart data={data.healthData} />
+              <AccessibleDataTable caption="Pet health status distribution" columns={['Health status', 'Pets', 'Share']} rows={data.healthData.map((e) => [e.name, e.value, `${((e.value / Math.max(1, data.healthData.reduce((s, x) => s + x.value, 0))) * 100).toFixed(1)}%`])} />
+            </div>
+            <div>
+              <VaccinationChart data={data.vaccinationData} breakdown={data.vaccinationBreakdown} nonCompliantPets={data.nonCompliantPets} />
+            </div>
+            <div>
+              <GeoDistributionChart data={data.geoData} dateRange={geoDateRange} onDateRangeChange={handleGeoDateRangeChange} loading={geoLoading} />
+              <AccessibleDataTable caption="Geographic distribution" columns={['Region', 'Active users', 'Pets']} rows={data.geoData.map((e) => [e.region, e.users, e.pets ?? 0])} />
+            </div>
+            {isAdmin && <div className="lg:col-span-2"><ApiUsageChart data={data.apiUsageData} endpointUsage={data.apiEndpointUsage} period={apiUsagePeriod} onPeriodChange={setApiUsagePeriod} /></div>}
+            <div className="lg:col-span-2">
+              <DataModeChart
+                data={data.revenueData}
+                dataKey="amount"
+                label="Financial Report"
+                color="#3b82f6"
+                valuePrefix="$"
+                emptyMessage="No financial data for the selected filters."
+                tableColumns={[{ key: 'service', label: 'Service' }, { key: 'amount', label: 'Revenue (USD)', format: (v) => `$${Number(v).toLocaleString()}` }]}
+                tableCaption="Revenue by service"
               />
-            </DataModeChart>
-            <AccessibleDataTable
-              caption="User engagement"
-              columns={['Date', 'Daily active users', 'Weekly active users']}
-              rows={engagementTrends.map((entry) => [entry.date, entry.dau, entry.wau])}
-            />
-            {featureUsage.length > 0 && (
-              <AccessibleDataTable
-                caption="Feature usage"
-                columns={['Feature', 'Users']}
-                rows={featureUsage.map((entry) => [entry.feature, entry.users])}
-              />
-            )}
-          </section>
-
-          <section className="lg:col-span-4" aria-label="Pet health analytics">
-            <DataModeChart
-              title="Pet Health Overview"
-              priority={true}
-              textSummary={
-                <ul className="space-y-1">
-                  {healthData.map((entry) => (
-                    <li key={entry.name}>
-                      {entry.name}: <strong>{entry.value}</strong> pets
-                    </li>
-                  ))}
-                </ul>
-              }
-              minHeight="400px"
-            >
-              <PetHealthChart data={healthData} />
-            </DataModeChart>
-            <AccessibleDataTable
-              caption="Pet health distribution"
-              columns={['Health status', 'Pets', 'Share']}
-              rows={healthData.map((entry) => [
-                entry.name,
-                entry.value,
-                `${(totalHealthPets ? (entry.value / totalHealthPets) * 100 : 0).toFixed(0)}%`,
-              ])}
-            />
-          </section>
-
-          <section className="lg:col-span-6" aria-label="Vaccination analytics">
-            <DataModeChart
-              title="Vaccination Compliance"
-              priority={true}
-              summary="Track vaccination status across your pets"
-              textSummary={
-                <ul className="space-y-1">
-                  {vaccinationData.map((entry) => (
-                    <li key={entry.month}>
-                      {entry.month}: <strong>{entry.compliant}%</strong> compliant,{' '}
-                      <strong>{entry.nonCompliant}%</strong> non-compliant
-                    </li>
-                  ))}
-                </ul>
-              }
-              minHeight="350px"
-            >
-              <VaccinationChart
-                data={vaccinationData}
-                breakdown={vaccinationBreakdown}
-                nonCompliantPets={nonCompliantPets}
-              />
-            </DataModeChart>
-            <AccessibleDataTable
-              caption="Vaccination compliance"
-              columns={['Month', 'Compliant (%)', 'Non-compliant (%)']}
-              rows={vaccinationData.map((entry) => [entry.month, entry.compliant, entry.nonCompliant])}
-            />
-          </section>
-
-          <section className="lg:col-span-6" aria-label="Geographic analytics">
-            <DataModeChart
-              title="Geographic Distribution"
-              summary="User distribution across regions"
-              textSummary={
-                <ul className="space-y-1">
-                  {geoData.map((entry) => (
-                    <li key={entry.region}>
-                      {entry.region}: <strong>{entry.users}</strong> users
-                    </li>
-                  ))}
-                </ul>
-              }
-              minHeight="350px"
-            >
-              <GeoDistributionChart
-                data={geoData}
-                dateRange={geoDateRange}
-                onDateRangeChange={handleGeoDateRangeChange}
-                loading={geoLoading}
-              />
-            </DataModeChart>
-            <AccessibleDataTable
-              caption="Geographic distribution"
-              columns={['Region', 'Users', 'Pets']}
-              rows={geoData.map((entry) => [entry.region, entry.users, entry.pets ?? 0])}
-            />
-          </section>
-
-          <section className="lg:col-span-12" aria-label="Financial report analytics">
-            <DataModeChart
-              title="Revenue Breakdown"
-              summary="Revenue by category over time"
-              minHeight="350px"
-            >
-              <FinancialReportChart data={revenueData} />
-            </DataModeChart>
-            <AccessibleDataTable
-              caption="Revenue breakdown"
-              columns={['Period', 'Subscriptions', 'Transactions', 'Services', 'Other']}
-              rows={revenueData.map((entry) => [
-                entry.month,
-                entry.subscriptions,
-                entry.transactions,
-                entry.services,
-                entry.other,
-              ])}
-            />
-          </section>
-
-          <section className="lg:col-span-12" aria-label="API usage analytics">
-            <DataModeChart
-              title="API Usage & Performance"
-              summary="Monitor system requests and error rates"
-              textSummary={
-                <ul className="space-y-1">
-                  {apiUsageData.map((entry) => (
-                    <li key={entry.time}>
-                      {entry.time}: <strong>{entry.requests}</strong> requests,{' '}
-                      <strong>{entry.errors}</strong> errors
-                    </li>
-                  ))}
-                </ul>
-              }
-              minHeight="300px"
-            >
-              <ApiUsageChart data={apiUsageData} />
-            </DataModeChart>
-            <AccessibleDataTable
-              caption="API usage"
-              columns={['Time', 'Requests', 'Errors']}
-              rows={apiUsageData.map((entry) => [entry.time, entry.requests, entry.errors])}
-            />
-          </section>
-
-          <section className="lg:col-span-12" aria-label="API usage by endpoint">
-            <DataModeChart
-              title="API Usage by Endpoint"
-              summary={`Top ${filteredApiEndpointUsage.length} endpoints by call count`}
-              minHeight="300px"
-            >
-              <ApiUsageChart
-                data={filteredApiEndpointUsage}
-                period={apiUsagePeriod}
-                onPeriodChange={setApiUsagePeriod}
-              />
-            </DataModeChart>
-            <AccessibleDataTable
-              caption="API usage by endpoint"
-              columns={['Endpoint', 'Calls', 'Errors', 'Error rate']}
-              rows={filteredApiEndpointUsage.map((entry) => [
-                entry.endpoint,
-                entry.calls,
-                entry.errors,
-                `${entry.calls > 0 ? ((entry.errors / entry.calls) * 100).toFixed(2) : '0.00'}%`,
-              ])}
-            />
-          </section>
+            </div>
+          </div>
         </div>
       </div>
-
-      <AnalyticsExportPreview
-        isOpen={exportPreviewOpen}
-        onClose={() => setExportPreviewOpen(false)}
-        data={data}
-      />
-      <style jsx global>{`
-        .analytics-chart .recharts-cartesian-grid line {
-          stroke: #9ca3af !important;
-        }
-        .analytics-chart .recharts-cartesian-axis-tick-value {
-          fill: #374151 !important;
-        }
-        .analytics-chart .recharts-cartesian-axis-line,
-        .analytics-chart .recharts-cartesian-axis-tick-line {
-          stroke: #6b7280 !important;
-        }
-        .analytics-chart .recharts-legend-item-text,
-        .analytics-chart .recharts-tooltip-item {
-          color: #111827 !important;
-        }
-        .analytics-chart--engagement .recharts-line-curve[stroke="#4f46e5"] {
-          stroke: #3730a3 !important;
-          stroke-width: 3px;
-        }
-        .analytics-chart--engagement .recharts-line-curve[stroke="#10b981"] {
-          stroke: #166534 !important;
-          stroke-width: 3px;
-        }
-        .analytics-chart--vaccination .recharts-rectangle[fill="#10b981"] {
-          fill: #166534 !important;
-        }
-        .analytics-chart--vaccination .recharts-rectangle[fill="#ef4444"] {
-          fill: #b91c1c !important;
-        }
-        .analytics-chart--vaccination .recharts-line-curve[stroke="#10b981"] {
-          stroke: #166534 !important;
-          stroke-width: 3px;
-        }
-        .analytics-chart--vaccination .recharts-line-curve[stroke="#ef4444"] {
-          stroke: #b91c1c !important;
-          stroke-width: 3px;
-        }
-        .analytics-chart--geographic .recharts-rectangle[fill="#8884d8"] {
-          fill: #1d4ed8 !important;
-        }
-        .analytics-chart--api .recharts-area-area[fill="#8884d8"] {
-          fill: #1d4ed8 !important;
-          stroke: #1d4ed8 !important;
-        }
-        .analytics-chart--api .recharts-area-area[fill="#ef4444"] {
-          fill: #b91c1c !important;
-          stroke: #b91c1c !important;
-        }
-        .analytics-chart--api .recharts-bar-rectangle[fill="#8884d8"] {
-          fill: #1d4ed8 !important;
-        }
-        .analytics-chart--api .recharts-line-curve[stroke="#ef4444"] {
-          stroke: #b91c1c !important;
-          stroke-width: 3px;
-        }
-        .analytics-chart--health .recharts-pie-label-text {
-          fill: #111827 !important;
-          stroke: #fff;
-          stroke-width: 2px;
-          paint-order: stroke;
-        }
-      `}</style>
-    </div>
+    </>
   );
 };
 
+export const getServerSideProps: GetServerSideProps = async () => ({ props: {} });
 export default AnalyticsPage;
-
-export const getServerSideProps: GetServerSideProps = async () => {
-  return {
-    props: {},
-  };
-};

@@ -22,11 +22,12 @@ import TransactionSigning from '../components/Wallet/TransactionSigning';
 import RecurringPaymentReview from '../components/Wallet/RecurringPaymentReview';
 import WalletRecovery from '../components/Wallet/WalletRecovery';
 import PaymentRequestGenerator from '../components/Wallet/PaymentRequestGenerator';
+import AccountMergePanel from '../components/Wallet/AccountMergePanel';
 import { GetServerSideProps } from 'next';
 
 export const dynamic = 'force-dynamic';
 
-type Tab = 'overview' | 'setup' | 'send' | 'request' | 'recurring' | 'multisig' | 'backup' | 'recovery';
+type Tab = 'overview' | 'setup' | 'send' | 'request' | 'recurring' | 'multisig' | 'merge' | 'backup' | 'recovery';
 
 interface NavItem {
   id: Tab;
@@ -56,6 +57,12 @@ const NAV: NavItem[] = [
     label: 'Multi-Sig',
     icon: <Shield size={18} />,
     description: 'Co-signer config',
+  },
+  {
+    id: 'merge',
+    label: 'Account Merge',
+    icon: <RefreshCw size={18} />,
+    description: 'Consolidate accounts',
   },
   {
     id: 'backup',
@@ -291,6 +298,16 @@ export default function WalletPage() {
                   <h2 className="text-lg font-semibold text-gray-900 mb-4">Wallet Backup</h2>
                   <WalletBackup wallet={selectedWallet} onExportBackup={exportBackup} />
                 </div>
+              )}
+
+              {activeTab === 'merge' && (
+                <AccountMergePanel
+                  wallets={wallets}
+                  selectedWallet={selectedWallet}
+                  accountData={accountData}
+                  onDeleteWallet={deleteWallet}
+                  onRefreshWallets={refreshBalance}
+                />
               )}
 
               {activeTab === 'recovery' && (

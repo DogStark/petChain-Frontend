@@ -1,6 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 import { getApiBaseUrl } from './apiBaseUrl';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAxiosAuthInterceptor } from './axiosAuth';
 import { parseBlobError } from './errorUtils';
 
 async function parseAnalyticsBlobError(error: import('axios').AxiosError<unknown>): Promise<never> {
@@ -49,6 +50,21 @@ export interface VaccinationCompliance {
   rate: number;
 }
 
+export interface VaccinationComplianceReport {
+  summary: VaccinationCompliance & { totalPets?: number; overdueVaccines?: number };
+  overdueVaccines: Array<{
+    id: string;
+    petId: string;
+    petName: string;
+    ownerName?: string;
+    vaccineName: string;
+    dueDate: string;
+    daysOverdue: number;
+    clinicId?: string;
+  }>;
+  filters?: { startDate?: string; endDate?: string; petId?: string; vaccineName?: string };
+}
+
 export interface AppointmentStats {
   total: number;
   completed: number;
@@ -60,8 +76,11 @@ export interface AppointmentStats {
 export interface GeographicDistribution {
   region: string;
   country: string;
+  countryCode?: string;
   users: number;
   pets: number;
+  vaccinations?: number;
+  cases?: number;
 }
 
 export interface AnalyticsReport {
@@ -84,12 +103,39 @@ class AnalyticsAPI {
 
     attachCorrelationInterceptor(this.api);
 
-    this.api.interceptors.request.use((config) => {
-      const token = localStorage.getItem('authToken');
-      if (token) {
-        config.headers.Authorization = `Bearer ${token}`;
-      }
-      return config;
+    attachAxiosAuthInterceptor(this.api, {
+      getAccessToken: () => (typeof window !== 'undefined' ? localStorage.getItem('authToken') : null),
+      refreshAccessToken: async () => {
+        if (typeof window === 'undefined') return null;
+        const refreshToken = localStorage.getItem('refreshToken');
+        if (!refreshToken) return null;
+        const res = await fetch(`${getApiBaseUrl()}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken }),
+          credentials: 'include',
+        });
+        if (!res.ok) return null;
+        const data = (await res.json().catch(() => null)) as any;
+        const accessToken = data?.accessToken ?? data?.tokens?.accessToken ?? null;
+        const nextRefresh = data?.refreshToken ?? data?.tokens?.refreshToken;
+        if (accessToken) localStorage.setItem('authToken', accessToken);
+        if (nextRefresh) localStorage.setItem('refreshToken', nextRefresh);
+        return accessToken;
+      },
+      onLogout: (message) => {
+        if (typeof window === 'undefined') return;
+        localStorage.removeItem('authToken');
+        localStorage.removeItem('refreshToken');
+        localStorage.removeItem('user');
+        window.dispatchEvent(new CustomEvent('auth:logout', { detail: { message } }));
+        if (window.location.pathname !== '/login') {
+          const url = new URL('/login', window.location.origin);
+          url.searchParams.set('reason', 'session_expired');
+          url.searchParams.set('message', message);
+          window.location.assign(url.toString());
+        }
+      },
     });
 
     this.api.interceptors.response.use((r) => r, parseAnalyticsBlobError);
@@ -115,6 +161,11 @@ class AnalyticsAPI {
     return response.data;
   }
 
+  async getVaccinationComplianceReport(params?: DateRange & { petId?: string; vaccineName?: string }): Promise<VaccinationComplianceReport> {
+    const response = await this.api.get('/vaccinations/compliance/report', { params });
+    return response.data;
+  }
+
   async getAppointmentStats(dateRange?: DateRange): Promise<AppointmentStats> {
     const response = await this.api.get('/appointments/stats', { params: dateRange });
     return response.data;
@@ -133,6 +184,14 @@ class AnalyticsAPI {
   async exportReport(format: 'csv' | 'json' | 'pdf', dateRange?: DateRange): Promise<Blob> {
     const response = await this.api.get('/export', {
       params: { format, ...dateRange },
+      responseType: 'blob',
+    });
+    return response.data;
+  }
+
+  async exportVaccinationComplianceReport(format: 'csv' | 'pdf', params?: DateRange & { petId?: string; vaccineName?: string }): Promise<Blob> {
+    const response = await this.api.get('/vaccinations/compliance/export', {
+      params: { format, ...params },
       responseType: 'blob',
     });
     return response.data;
