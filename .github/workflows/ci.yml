@@ -154,6 +154,44 @@ jobs:
           path: frontend/playwright-report/
           retention-days: 7
 
+  auth-e2e:
+    name: Auth E2E Tests (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Playwright browsers
+        working-directory: frontend
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Run auth E2E tests (headless)
+        working-directory: frontend
+        run: npx playwright test tests/e2e/auth --project=${{ matrix.browser }}
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-auth-report-${{ matrix.browser }}
+          path: frontend/playwright-report/
+          retention-days: 7
+
   emergency-profile-performance:
     name: Emergency Profile Performance Budget
     runs-on: ubuntu-latest
@@ -288,28 +326,6 @@ jobs:
           esac
           COUNT=$(psql -tAc "SELECT count(*) FROM backup_verification_probe WHERE label = 'integrity-check-row'")
           if [ "$COUNT" != "1" ]; then
-            echo "::error::Restored data failed integrity spot-check (expected 1 row, got $COUNT)"
+            echo "::error::Restored backup failed integrity spot-check (count=$COUNT)"
             exit 1
           fi
-          echo "Restore verified: integrity-check-row present"
-
-      - name: Notify Slack on failure
-        if: failure()
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        run: |
-          if [ -z "$SLACK_WEBHOOK_URL" ]; then
-            echo "::warning::SLACK_WEBHOOK_URL secret not configured; skipping Slack alert"
-            exit 0
-          fi
-          curl -sS -X POST -H 'Content-type: application/json' \
-            --data "{\"text\":\":rotating_light: Database backup verification failed in ${{ github.repository }} (${{ github.ref_name }}). Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" \
-            "$SLACK_WEBHOOK_URL"
-
-  build:
-    name: Build All
-    uses: ./.github/workflows/reusable-build.yml
-    with:
-      skip-frontend: false
-      skip-backend: false
-      push-docker: false

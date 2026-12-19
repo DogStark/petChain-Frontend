@@ -1,12 +1,24 @@
 import axios, { AxiosInstance } from 'axios';
 import { getApiBaseUrl } from './apiBaseUrl';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 
 export enum SurgeryStatus {
   SCHEDULED = 'scheduled',
   IN_PROGRESS = 'in_progress',
   COMPLETED = 'completed',
   CANCELLED = 'cancelled',
+}
+
+export interface SurgeryChecklistItem {
+  id: string;
+  label: string;
+  completed: boolean;
+}
+
+export interface SurgeryChecklist {
+  preOp: SurgeryChecklistItem[];
+  postOp: SurgeryChecklistItem[];
 }
 
 export interface Surgery {
@@ -29,6 +41,7 @@ export interface Surgery {
     expectedDays?: number;
     milestones?: Array<{ date: string; description: string; completed: boolean }>;
   };
+  checklist?: SurgeryChecklist;
   photos?: string[];
   createdAt: string;
   updatedAt: string;
@@ -53,6 +66,7 @@ export interface CreateSurgeryDto {
     expectedDays?: number;
     milestones?: Array<{ date: string; description: string; completed: boolean }>;
   };
+  checklist?: SurgeryChecklist;
 }
 
 class SurgeryAPI {
@@ -78,6 +92,7 @@ class SurgeryAPI {
     });
 
     attachCorrelationInterceptor(this.api);
+    attachAuthRefreshInterceptor(this.api);
   }
 
   async create(data: CreateSurgeryDto, photos?: File[]): Promise<Surgery> {
@@ -123,6 +138,11 @@ class SurgeryAPI {
     const response = await this.api.patch(`/${id}`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
+    return response.data;
+  }
+
+  async updateChecklist(id: string, checklist: SurgeryChecklist): Promise<Surgery> {
+    const response = await this.api.patch(`/${id}/checklist`, { checklist });
     return response.data;
   }
 

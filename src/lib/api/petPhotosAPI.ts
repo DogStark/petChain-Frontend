@@ -1,6 +1,7 @@
 import axios, { AxiosInstance, AxiosProgressEvent } from 'axios';
 import { getApiBaseUrl } from './apiBaseUrl';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 
 export interface PetPhoto {
   id: string;
@@ -56,6 +57,7 @@ class PetPhotosAPI {
     });
 
     attachCorrelationInterceptor(this.api);
+    attachAuthRefreshInterceptor(this.api);
   }
 
   async getPhotos(petId: string): Promise<PetPhoto[]> {

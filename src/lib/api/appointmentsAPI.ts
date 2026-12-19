@@ -1,6 +1,7 @@
 import axios, { AxiosInstance, isAxiosError } from 'axios';
 import { getApiBaseUrl } from './apiBaseUrl';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 import { Appointment, AppointmentStatus, AppointmentType } from '@/types/appointments';
 import type { AppointmentHistoryPage, AppointmentHistoryTab } from '@/types/appointments';
 
@@ -133,6 +134,11 @@ export interface MultiPetBookingResult {
 
 export type AppointmentRecurrence = 'weekly' | 'monthly';
 
+export interface BulkCancelResult {
+  cancelledIds: string[];
+  failedIds: string[];
+}
+
 export function getRecurringAppointmentDates(
   startDate: string,
   recurrence: AppointmentRecurrence,
@@ -259,6 +265,7 @@ class AppointmentsAPI {
     });
 
     attachCorrelationInterceptor(this.api);
+    attachAuthRefreshInterceptor(this.api);
   }
 
   async getUpcomingAppointments(): Promise<UpcomingAppointmentView[]> {
@@ -376,6 +383,29 @@ class AppointmentsAPI {
     }
 
     return created;
+  }
+
+  async cancelAppointment(id: string): Promise<void> {
+    await this.api.patch(`/${encodeURIComponent(id)}/cancel`);
+  }
+
+  /**
+   * Cancels each appointment independently so one failure does not block the rest.
+   * Never rejects; callers inspect `failedIds` to decide what to report.
+   */
+  async cancelAppointments(ids: string[]): Promise<BulkCancelResult> {
+    const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+    const results = await Promise.allSettled(
+      uniqueIds.map((id) => this.cancelAppointment(id)),
+    );
+
+    const cancelledIds: string[] = [];
+    const failedIds: string[] = [];
+    results.forEach((result, index) => {
+      (result.status === 'fulfilled' ? cancelledIds : failedIds).push(uniqueIds[index]);
+    });
+
+    return { cancelledIds, failedIds };
   }
 }
 

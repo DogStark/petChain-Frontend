@@ -9,7 +9,7 @@ function escapeCsv(value: unknown): string {
   if (value === null || value === undefined) return '';
   const str = String(value);
   if (/[",\n\r]/.test(str)) {
-    return '""' + str.replace(/"/g, '""') + '""';
+    return '"' + str.replace(/"/g, '""') + '"';
   }
   return str;
 }
@@ -40,6 +40,15 @@ function formatDate(value: unknown): string {
   const d = new Date(value as string | Date);
   if (Number.isNaN(d.getTime())) return String(value);
   return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Encrypted medical notes are stored as ciphertext and must never be
+ * exported in plaintext. Only the owner can decrypt them client-side.
+ */
+function redactEncryptedNotes(notes: unknown, encrypted: unknown): unknown {
+  if (encrypted) return '[Encrypted note - decrypt on owner device]';
+  return notes;
 }
 
 function buildCsv(data: {
@@ -77,7 +86,7 @@ function buildCsv(data: {
         formatDate(v.dateAdministered ?? v.administeredAt),
         formatDate(v.nextDueDate ?? v.nextDue),
         v.veterinarian ?? v.administeredBy,
-        v.notes,
+        redactEncryptedNotes(v.notes, v.encrypted),
       ]),
     ),
   );
@@ -90,7 +99,7 @@ function buildCsv(data: {
         s.name ?? s.procedure,
         formatDate(s.date ?? s.performedAt),
         s.veterinarian ?? s.surgeon,
-        s.notes,
+        redactEncryptedNotes(s.notes, s.encrypted),
       ]),
     ),
   );
@@ -103,7 +112,7 @@ function buildCsv(data: {
         a.allergen ?? a.name,
         a.severity,
         a.reaction,
-        a.notes,
+        redactEncryptedNotes(a.notes, a.encrypted),
       ]),
     ),
   );
@@ -117,7 +126,7 @@ function buildCsv(data: {
         m.dosage,
         m.frequency,
         formatDate(m.startDate),
-        m.notes,
+        redactEncryptedNotes(m.notes, m.encrypted),
       ]),
     ),
   );
@@ -205,7 +214,7 @@ function buildPdfHtml(data: {
       formatDate(v.dateAdministered ?? v.administeredAt),
       formatDate(v.nextDueDate ?? v.nextDue),
       v.veterinarian ?? v.administeredBy,
-      v.notes,
+      redactEncryptedNotes(v.notes, v.encrypted),
     ]),
   )}
 
@@ -216,14 +225,19 @@ function buildPdfHtml(data: {
       s.name ?? s.procedure,
       formatDate(s.date ?? s.performedAt),
       s.veterinarian ?? s.surgeon,
-      s.notes,
+      redactEncryptedNotes(s.notes, s.encrypted),
     ]),
   )}
 
   <h2>Allergies</h2>
   ${table(
     ['Allergen', 'Severity', 'Reaction', 'Notes'],
-    data.allergies.map((a) => [a.allergen ?? a.name, a.severity, a.reaction, a.notes]),
+    data.allergies.map((a) => [
+      a.allergen ?? a.name,
+      a.severity,
+      a.reaction,
+      redactEncryptedNotes(a.notes, a.encrypted),
+    ]),
   )}
 
   <h2>Current Medications</h2>
@@ -234,7 +248,7 @@ function buildPdfHtml(data: {
       m.dosage,
       m.frequency,
       formatDate(m.startDate),
-      m.notes,
+      redactEncryptedNotes(m.notes, m.encrypted),
     ]),
   )}
 
@@ -245,6 +259,135 @@ function buildPdfHtml(data: {
   )}
 </body>
 </html>`;
+}
+
+/**
+ * Data-quality rules for medical records (#1501).
+ * Each rule returns the list of human-readable missing field labels for a record.
+ */
+function missingVaccinationFields(v: any): string[] {
+  const missing: string[] = [];
+  if (!v.batchNumber && !v.lotNumber) missing.push('Batch number');
+  if (!v.dateAdministered && !v.administeredAt) missing.push('Date administered');
+  if (!v.veterinarian && !v.administeredBy) missing.push('Veterinarian');
+  return missing;
+}
+
+function missingLabResultFields(l: any): string[] {
+  const missing: string[] = [];
+  if (!l.referenceRange) missing.push('Reference range');
+  if (!l.resultValue && !l.value) missing.push('Result value');
+  if (!l.collectedAt && !l.date) missing.push('Collection date');
+  return missing;
+}
+
+function missingSurgeryFields(s: any): string[] {
+  const missing: string[] = [];
+  if (!s.date && !s.performedAt) missing.push('Date');
+  if (!s.veterinarian && !s.surgeon) missing.push('Veterinarian');
+  return missing;
+}
+
+function missingMedicationFields(m: any): string[] {
+  const missing: string[] = [];
+  if (!m.dosage) missing.push('Dosage');
+  if (!m.frequency) missing.push('Frequency');
+  if (!m.startDate) missing.push('Start date');
+  return missing;
+}
+
+function missingAllergyFields(a: any): string[] {
+  const missing: string[] = [];
+  if (!a.severity) missing.push('Severity');
+  if (!a.reaction) missing.push('Reaction');
+  return missing;
+}
+
+/**
+ * Build the data-quality queue for a pet's medical records.
+ * Returns one entry per incomplete record with the missing fields and an edit link.
+ */
+function buildDataQualityQueue(pet: any): Array<{
+  recordType: string;
+  recordId: string;
+  label: string;
+  missingFields: string[];
+  editUrl: string;
+}> {
+  const queue: Array<{
+    recordType: string;
+    recordId: string;
+    label: string;
+    missingFields: string[];
+    editUrl: string;
+  }> = [];
+
+  for (const v of pet.vaccinations ?? []) {
+    const missing = missingVaccinationFields(v);
+    if (missing.length) {
+      queue.push({
+        recordType: 'vaccination',
+        recordId: v.id,
+        label: v.name ?? v.vaccineName ?? 'Vaccination',
+        missingFields: missing,
+        editUrl: `/pets/${pet.id}/medical-records/vaccinations/${v.id}/edit`,
+      });
+    }
+  }
+
+  for (const l of pet.labResults ?? []) {
+    const missing = missingLabResultFields(l);
+    if (missing.length) {
+      queue.push({
+        recordType: 'labResult',
+        recordId: l.id,
+        label: l.testName ?? l.name ?? 'Lab result',
+        missingFields: missing,
+        editUrl: `/pets/${pet.id}/medical-records/lab-results/${l.id}/edit`,
+      });
+    }
+  }
+
+  for (const s of pet.surgeries ?? []) {
+    const missing = missingSurgeryFields(s);
+    if (missing.length) {
+      queue.push({
+        recordType: 'surgery',
+        recordId: s.id,
+        label: s.name ?? s.procedure ?? 'Surgery',
+        missingFields: missing,
+        editUrl: `/pets/${pet.id}/medical-records/surgeries/${s.id}/edit`,
+      });
+    }
+  }
+
+  for (const m of pet.medications ?? []) {
+    const missing = missingMedicationFields(m);
+    if (missing.length) {
+      queue.push({
+        recordType: 'medication',
+        recordId: m.id,
+        label: m.name ?? m.medicationName ?? 'Medication',
+        missingFields: missing,
+        editUrl: `/pets/${pet.id}/medical-records/medications/${m.id}/edit`,
+      });
+    }
+  }
+
+  for (const a of pet.allergies ?? []) {
+    const missing = missingAllergyFields(a);
+    if (missing.length) {
+      queue.push({
+        recordType: 'allergy',
+        recordId: a.id,
+        label: a.allergen ?? a.name ?? 'Allergy',
+        missingFields: missing,
+        editUrl: `/pets/${pet.id}/medical-records/allergies/${a.id}/edit`,
+      });
+    }
+  }
+
+  return queue;
 }
 
 export async function GET(
@@ -284,13 +427,19 @@ export async function GET(
     const userId = session.user.id;
     const role = (session.user as { role?: string }).role;
     const isOwner = pet.ownerId === userId;
-    const isVet = role === 'VET' || role === 'VETERINARIAN';
+    const isStaff = role === 'ADMIN' || role === 'VET' || role === 'VETERINARIAN';
 
-    if (!isOwner && !isVet) {
+    if (!isOwner && !isStaff) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    const data = {
+    // Data-quality queue (#1501): surface incomplete records for review.
+    const dataQualityQueue = buildDataQualityQueue(pet);
+    if (request.nextUrl.searchParams.get('includeDataQuality') === 'true') {
+      return NextResponse.json({ dataQualityQueue });
+    }
+
+    const payload = {
       pet,
       vaccinations: pet.vaccinations ?? [],
       surgeries: pet.surgeries ?? [],
@@ -299,29 +448,29 @@ export async function GET(
       emergencyContacts: pet.emergencyContacts ?? [],
     };
 
-    const safeName = String(pet.name ?? 'pet').replace(/[^a-z0-9-_]+/gi, '-');
+    const filenameBase = `medical-records-${pet.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
 
     if (format === 'csv') {
-      const csv = buildCsv(data);
+      const csv = buildCsv(payload);
       return new NextResponse(csv, {
         status: 200,
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="medical-records-${safeName}.csv"`,
+          'Content-Disposition': `attachment; filename="${filenameBase}.csv"`,
         },
       });
     }
 
-    const html = buildPdfHtml(data);
+    const html = buildPdfHtml(payload);
     return new NextResponse(html, {
       status: 200,
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
-        'Content-Disposition': `inline; filename="medical-records-${safeName}.html"`,
+        'Content-Disposition': `attachment; filename="${filenameBase}.html"`,
       },
     });
   } catch (error) {
     console.error('Error exporting medical records:', error);
-    return NextResponse.json({ error: 'Failed to export medical records' }, { status: 500 });
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

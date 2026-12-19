@@ -20,6 +20,44 @@ interface DetailedHealthResponse {
 
 const HEALTH_CHECK_TIMEOUT_MS = 400;
 
+/**
+ * @swagger
+ * /api/health:
+ *   get:
+ *     tags:
+ *       - Health
+ *     summary: Detailed dependency health check
+ *     description: >-
+ *       Returns the health status of all backend dependencies (PostgreSQL, Redis,
+ *       Elasticsearch, Stellar RPC, and S3). Requires an API key via the
+ *       `x-api-key` header or `Authorization: Bearer <key>`.
+ *     security:
+ *       - ApiKeyAuth: []
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: All or some dependencies are reachable (status up or degraded).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/DetailedHealthResponse'
+ *       400:
+ *         description: Bad request.
+ *       401:
+ *         description: Unauthorized - missing or invalid API key.
+ *       403:
+ *         description: Forbidden.
+ *       404:
+ *         description: Not found.
+ *       500:
+ *         description: Internal server error.
+ *       503:
+ *         description: All dependencies are down.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/DetailedHealthResponse'
+ */
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Timed out after ${ms}ms`)), ms);
