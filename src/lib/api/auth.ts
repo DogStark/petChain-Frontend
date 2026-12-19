@@ -55,13 +55,12 @@ export interface RefreshResult {
  */
 export async function refreshSession(): Promise<RefreshResult> {
   const generation = getAuthGeneration();
-  const response = await apiClient.post<AuthSession>('/auth/refresh');
-  return { session: response.data, generation };
+  const session = await apiClient.post<AuthSession>('/auth/refresh');
+  return { session, generation };
 }
 
 export async function login(email: string, password: string): Promise<AuthSession> {
-  const response = await apiClient.post<AuthSession>('/auth/login', { email, password });
-  return response.data;
+  return apiClient.post<AuthSession>('/auth/login', { email, password });
 }
 
 export async function logout(): Promise<void> {

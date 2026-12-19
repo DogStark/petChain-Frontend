@@ -1,6 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 import { getApiBaseUrl } from './apiBaseUrl';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 
 export interface MedicalRecordSummary {
   id: string;
@@ -24,6 +25,7 @@ class MedicalRecordsAPI {
     });
 
     attachCorrelationInterceptor(this.api);
+    attachAuthRefreshInterceptor(this.api);
   }
 
   async getByPetId(petId: string): Promise<MedicalRecordSummary[]> {

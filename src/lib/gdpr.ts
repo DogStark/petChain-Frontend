@@ -1,5 +1,6 @@
 import axios, { AxiosInstance, AxiosError } from 'axios';
 import { getApiBaseUrl } from './api/apiBaseUrl';
+import { attachAuthRefreshInterceptor } from './api/tokenRefresh';
 
 export type ConsentType = 'marketing' | 'analytics' | 'data_sharing' | 'essential';
 
@@ -54,6 +55,8 @@ class GdprAPI {
       }
       return config;
     });
+
+    attachAuthRefreshInterceptor(this.api);
   }
 
   private getAccessToken(): string | null {

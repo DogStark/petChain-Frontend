@@ -11,6 +11,7 @@ import {
   Legend,
   ResponsiveContainer,
 } from 'recharts';
+import { useChartTheme } from '@/contexts/ThemeContext';
 
 export interface VaccinationCompliancePoint {
   month: string;
@@ -40,18 +41,19 @@ export interface VaccinationChartProps {
   nonCompliantPets?: NonCompliantPet[];
 }
 
-const tooltipStyle = {
-  backgroundColor: '#fff',
-  borderRadius: '8px',
-  border: 'none',
-  boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
-};
-
 const VaccinationChart: React.FC<VaccinationChartProps> = ({
   data,
   breakdown = [],
   nonCompliantPets = [],
 }) => {
+  const chart = useChartTheme();
+  const tooltipStyle = {
+    backgroundColor: chart.tooltipBackground,
+    color: chart.tooltipText,
+    borderRadius: '8px',
+    border: 'none',
+    boxShadow: chart.tooltipShadow,
+  };
   const [selectedVaccineType, setSelectedVaccineType] = useState<string | null>(null);
 
   const drillDownPets = useMemo(
@@ -63,8 +65,8 @@ const VaccinationChart: React.FC<VaccinationChartProps> = ({
   );
 
   return (
-    <div className="bg-white/60 backdrop-blur-sm p-6 rounded-3xl shadow-lg border border-transparent hover:shadow-xl transition-all duration-300 hover:scale-[1.02]">
-      <h3 className="text-lg font-bold mb-4 text-blue-700">Vaccination Compliance Rates</h3>
+    <div className="bg-white/60 dark:bg-slate-800/60 backdrop-blur-sm p-6 rounded-3xl shadow-lg border border-transparent hover:shadow-xl transition-all duration-300 hover:scale-[1.02]">
+      <h3 className="text-lg font-bold mb-4 text-blue-700 dark:text-blue-300">Vaccination Compliance Rates</h3>
       <div className="h-64">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart
@@ -76,11 +78,11 @@ const VaccinationChart: React.FC<VaccinationChartProps> = ({
               bottom: 5,
             }}
           >
-            <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-            <XAxis dataKey="month" stroke="#9ca3af" />
-            <YAxis domain={[0, 100]} unit="%" stroke="#9ca3af" />
+            <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
+            <XAxis dataKey="month" stroke={chart.axis} tick={{ fill: chart.axis }} />
+            <YAxis domain={[0, 100]} unit="%" stroke={chart.axis} tick={{ fill: chart.axis }} />
             <Tooltip contentStyle={tooltipStyle} />
-            <Legend />
+            <Legend wrapperStyle={{ color: chart.tooltipText }} />
             <Line
               type="monotone"
               dataKey="compliant"
@@ -103,7 +105,7 @@ const VaccinationChart: React.FC<VaccinationChartProps> = ({
 
       {breakdown.length > 0 && (
         <div className="mt-6">
-          <h4 className="text-sm font-bold mb-2 text-blue-700">Breakdown by Vaccine Type</h4>
+          <h4 className="text-sm font-bold mb-2 text-blue-700 dark:text-blue-300">Breakdown by Vaccine Type</h4>
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
@@ -115,11 +117,11 @@ const VaccinationChart: React.FC<VaccinationChartProps> = ({
                   bottom: 5,
                 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                <XAxis dataKey="vaccineType" stroke="#9ca3af" />
-                <YAxis domain={[0, 100]} unit="%" stroke="#9ca3af" />
+                <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
+                <XAxis dataKey="vaccineType" stroke={chart.axis} tick={{ fill: chart.axis }} />
+                <YAxis domain={[0, 100]} unit="%" stroke={chart.axis} tick={{ fill: chart.axis }} />
                 <Tooltip contentStyle={tooltipStyle} />
-                <Legend />
+                <Legend wrapperStyle={{ color: chart.tooltipText }} />
                 <Bar dataKey="compliant" name="Compliant %" fill="#10b981" />
                 <Bar dataKey="nonCompliant" name="Non-Compliant %" fill="#ef4444" />
               </BarChart>
@@ -130,14 +132,14 @@ const VaccinationChart: React.FC<VaccinationChartProps> = ({
 
       <div className="mt-6">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <h4 className="text-sm font-bold text-blue-700">
+          <h4 className="text-sm font-bold text-blue-700 dark:text-blue-300">
             Non-Compliant Pets ({drillDownPets.length})
           </h4>
           {selectedVaccineType && (
             <button
               type="button"
               onClick={() => setSelectedVaccineType(null)}
-              className="rounded-lg border border-blue-700 px-3 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-900"
+              className="rounded-lg border border-blue-700 dark:border-blue-300 px-3 py-1 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-900"
             >
               Clear filter: {selectedVaccineType}
             </button>
@@ -158,7 +160,7 @@ const VaccinationChart: React.FC<VaccinationChartProps> = ({
                 className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                   selectedVaccineType === entry.vaccineType
                     ? 'bg-blue-700 text-white'
-                    : 'bg-blue-50 text-blue-800 hover:bg-blue-100'
+                    : 'bg-blue-50 text-blue-800 hover:bg-blue-100 dark:bg-slate-700 dark:text-blue-200 dark:hover:bg-slate-600'
                 }`}
               >
                 {entry.vaccineType}
@@ -176,7 +178,7 @@ const VaccinationChart: React.FC<VaccinationChartProps> = ({
                     <th
                       key={column}
                       scope="col"
-                      className="border-b border-gray-500 px-3 py-2 font-bold text-gray-950"
+                      className="border-b border-gray-500 dark:border-slate-500 px-3 py-2 font-bold text-gray-950 dark:text-slate-100"
                     >
                       {column}
                     </th>
@@ -185,22 +187,22 @@ const VaccinationChart: React.FC<VaccinationChartProps> = ({
               </thead>
               <tbody>
                 {drillDownPets.map((pet) => (
-                  <tr key={pet.id} className="odd:bg-gray-50">
-                    <th scope="row" className="border-b border-gray-400 px-3 py-2 font-semibold text-gray-950">
+                  <tr key={pet.id} className="odd:bg-gray-50 dark:odd:bg-slate-900/40">
+                    <th scope="row" className="border-b border-gray-400 dark:border-slate-600 px-3 py-2 font-semibold text-gray-950 dark:text-slate-100">
                       {pet.name}
                     </th>
-                    <td className="border-b border-gray-400 px-3 py-2 text-gray-900">{pet.species}</td>
-                    <td className="border-b border-gray-400 px-3 py-2 text-gray-900">{pet.ownerName}</td>
-                    <td className="border-b border-gray-400 px-3 py-2 text-gray-900">{pet.vaccineType}</td>
-                    <td className="border-b border-gray-400 px-3 py-2 text-gray-900">{pet.dueDate}</td>
-                    <td className="border-b border-gray-400 px-3 py-2 text-gray-900">{pet.daysOverdue}</td>
+                    <td className="border-b border-gray-400 dark:border-slate-600 px-3 py-2 text-gray-900 dark:text-slate-200">{pet.species}</td>
+                    <td className="border-b border-gray-400 dark:border-slate-600 px-3 py-2 text-gray-900 dark:text-slate-200">{pet.ownerName}</td>
+                    <td className="border-b border-gray-400 dark:border-slate-600 px-3 py-2 text-gray-900 dark:text-slate-200">{pet.vaccineType}</td>
+                    <td className="border-b border-gray-400 dark:border-slate-600 px-3 py-2 text-gray-900 dark:text-slate-200">{pet.dueDate}</td>
+                    <td className="border-b border-gray-400 dark:border-slate-600 px-3 py-2 text-gray-900 dark:text-slate-200">{pet.daysOverdue}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         ) : (
-          <p className="text-sm text-gray-800">No non-compliant pets for this selection.</p>
+          <p className="text-sm text-gray-800 dark:text-slate-300">No non-compliant pets for this selection.</p>
         )}
       </div>
     </div>

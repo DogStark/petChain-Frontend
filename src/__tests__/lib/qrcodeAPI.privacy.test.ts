@@ -21,6 +21,7 @@ describe('QRCodeAPI privacy-safe scan metadata', () => {
       post,
       interceptors: {
         request: { use },
+        response: { use: jest.fn() },
       },
     });
 

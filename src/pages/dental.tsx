@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import Head from 'next/head';
 import { GetServerSideProps } from 'next';
+import DentalRecordPhotos from '@/components/Dental/DentalRecordPhotos';
+import type { DentalRecordPhoto } from '@/types/dental-photo';
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 export type ToothStatus = 'healthy' | 'cavity' | 'missing' | 'treated' | 'fractured' | 'tartar';
@@ -310,7 +312,7 @@ function LevelBadge({ level }: { level: string }) {
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
-type Tab = 'overview' | 'chart' | 'cleanings' | 'issues' | 'reminders';
+type Tab = 'overview' | 'chart' | 'cleanings' | 'issues' | 'photos' | 'reminders';
 
 export default function DentalHealthPage() {
     const [activeTab, setActiveTab] = useState<Tab>('overview');
@@ -325,6 +327,19 @@ export default function DentalHealthPage() {
     const [newReminder, setNewReminder] = useState({
         title: '', description: '', dueDate: '', type: 'exam' as ReminderType,
     });
+    const [photosByExam, setPhotosByExam] = useState<Record<string, DentalRecordPhoto[]>>({});
+
+    const handlePhotoUploaded = (examId: string, photo: DentalRecordPhoto) => {
+        setPhotosByExam(prev => ({ ...prev, [examId]: [...(prev[examId] ?? []), photo] }));
+    };
+
+    const handlePhotoRemove = (examId: string, photoId: string) => {
+        setPhotosByExam(prev => {
+            const target = (prev[examId] ?? []).find(p => p.id === photoId);
+            if (target?.previewUrl.startsWith('blob:')) URL.revokeObjectURL(target.previewUrl);
+            return { ...prev, [examId]: (prev[examId] ?? []).filter(p => p.id !== photoId) };
+        });
+    };
 
     const latestExam = exams[0];
     const activeIssues = issues.filter(i => i.status === 'active').length;
@@ -358,6 +373,7 @@ export default function DentalHealthPage() {
         { id: 'chart', label: 'Tooth Chart', icon: '🗺️' },
         { id: 'cleanings', label: 'Cleanings', icon: '🪥' },
         { id: 'issues', label: 'Dental Issues', icon: '⚠️' },
+        { id: 'photos', label: 'Photos', icon: '📷' },
         { id: 'reminders', label: 'Reminders', icon: '🔔' },
     ];
 
@@ -727,6 +743,26 @@ export default function DentalHealthPage() {
                                 <p className="text-sm text-gray-600 bg-gray-50 rounded-2xl p-3">{issue.notes}</p>
                             </div>
                         ))}
+                    </div>
+                )}
+
+                {/* ────────────────── PHOTOS TAB ────────────────── */}
+                {activeTab === 'photos' && (
+                    <div className="space-y-6 animate-fade-in-up">
+                        <div className="flex items-center justify-between">
+                            <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
+                                <span>📷</span> Exam Photos
+                            </h2>
+                            <div className="text-sm text-gray-500">
+                                {selectedExam.date} · {(photosByExam[selectedExam.id] ?? []).length} photos
+                            </div>
+                        </div>
+                        <DentalRecordPhotos
+                            examId={selectedExam.id}
+                            photos={photosByExam[selectedExam.id] ?? []}
+                            onUploaded={handlePhotoUploaded}
+                            onRemove={handlePhotoRemove}
+                        />
                     </div>
                 )}
 

@@ -10,6 +10,7 @@ import {
   Legend,
   ResponsiveContainer,
 } from 'recharts';
+import { useChartTheme } from '@/contexts/ThemeContext';
 
 export type ApiUsageTimePeriod = '24h' | '7d' | '30d' | '90d';
 
@@ -43,6 +44,7 @@ const ApiUsageChart: React.FC<ApiUsageChartProps> = ({
   onPeriodChange,
   topN = 8,
 }) => {
+  const chart = useChartTheme();
   const [internalPeriod, setInternalPeriod] = useState<ApiUsageTimePeriod>(period);
   const activePeriod = onPeriodChange ? period : internalPeriod;
 
@@ -64,15 +66,15 @@ const ApiUsageChart: React.FC<ApiUsageChartProps> = ({
   );
 
   return (
-    <div className="bg-white/60 backdrop-blur-sm p-6 rounded-3xl shadow-lg border border-transparent hover:shadow-xl transition-all duration-300">
+    <div className="bg-white/60 dark:bg-slate-800/60 backdrop-blur-sm p-6 rounded-3xl shadow-lg border border-transparent hover:shadow-xl transition-all duration-300">
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h3 className="text-lg font-bold text-blue-700">API Usage by Endpoint</h3>
-        <label className="flex items-center gap-2 text-sm font-semibold text-gray-800">
+        <h3 className="text-lg font-bold text-blue-700 dark:text-blue-300">API Usage by Endpoint</h3>
+        <label className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-slate-200">
           <span>Time period</span>
           <select
             value={activePeriod}
             onChange={(event) => handlePeriodChange(event.target.value as ApiUsageTimePeriod)}
-            className="rounded-lg border border-blue-100 bg-white px-3 py-1.5 text-sm font-medium text-gray-900 shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-900"
+            className="rounded-lg border border-blue-100 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm font-medium text-gray-900 dark:text-slate-100 shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-900"
           >
             {API_USAGE_PERIODS.map((option) => (
               <option key={option.value} value={option.value}>
@@ -93,28 +95,31 @@ const ApiUsageChart: React.FC<ApiUsageChartProps> = ({
               bottom: 0,
             }}
           >
-            <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-            <XAxis dataKey="endpoint" stroke="#9ca3af" interval={0} tick={{ fontSize: 11 }} />
-            <YAxis yAxisId="calls" stroke="#9ca3af" />
+            <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
+            <XAxis dataKey="endpoint" stroke={chart.axis} interval={0} tick={{ fontSize: 11, fill: chart.axis }} />
+            <YAxis yAxisId="calls" stroke={chart.axis} tick={{ fill: chart.axis }} />
             <YAxis
               yAxisId="rate"
               orientation="right"
               unit="%"
-              stroke="#9ca3af"
+              stroke={chart.axis}
+              tick={{ fill: chart.axis }}
               domain={[0, 100]}
             />
             <Tooltip
               contentStyle={{
-                backgroundColor: '#fff',
+                backgroundColor: chart.tooltipBackground,
+                color: chart.tooltipText,
                 borderRadius: '8px',
                 border: 'none',
-                boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
+                boxShadow: chart.tooltipShadow,
               }}
+              cursor={{ fill: chart.cursor }}
               formatter={(value: number, name: string) =>
                 name === 'Error rate' ? [`${value}%`, name] : [value, name]
               }
             />
-            <Legend />
+            <Legend wrapperStyle={{ color: chart.tooltipText }} />
             <Bar yAxisId="calls" dataKey="calls" name="Calls" fill="#8884d8" radius={[4, 4, 0, 0]} />
             <Line
               yAxisId="rate"
@@ -129,7 +134,7 @@ const ApiUsageChart: React.FC<ApiUsageChartProps> = ({
         </ResponsiveContainer>
       </div>
       {chartData.length === 0 && (
-        <p className="mt-3 text-sm text-gray-800">No API usage data available for this period.</p>
+        <p className="mt-3 text-sm text-gray-800 dark:text-slate-300">No API usage data available for this period.</p>
       )}
     </div>
   );

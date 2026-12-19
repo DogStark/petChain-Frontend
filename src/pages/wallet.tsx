@@ -10,6 +10,7 @@ import {
   Download,
   RotateCcw,
   ChevronRight,
+  GitMerge,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useWallet } from '../hooks/useWallet';
@@ -21,12 +22,13 @@ import MultiSigSetup from '../components/Wallet/MultiSigSetup';
 import TransactionSigning from '../components/Wallet/TransactionSigning';
 import RecurringPaymentReview from '../components/Wallet/RecurringPaymentReview';
 import WalletRecovery from '../components/Wallet/WalletRecovery';
+import AccountMergeModal from '../components/Wallet/AccountMergeModal';
 import PaymentRequestGenerator from '../components/Wallet/PaymentRequestGenerator';
 import { GetServerSideProps } from 'next';
 
 export const dynamic = 'force-dynamic';
 
-type Tab = 'overview' | 'setup' | 'send' | 'request' | 'recurring' | 'multisig' | 'backup' | 'recovery';
+type Tab = 'overview' | 'setup' | 'send' | 'request' | 'recurring' | 'multisig' | 'backup' | 'recovery' | 'merge';
 
 interface NavItem {
   id: Tab;
@@ -69,6 +71,12 @@ const NAV: NavItem[] = [
     icon: <RotateCcw size={18} />,
     description: 'Restore from backup',
   },
+  {
+    id: 'merge',
+    label: 'Account Merge',
+    icon: <GitMerge size={18} />,
+    description: 'Consolidate wallets',
+  },
 ];
 
 const IS_TESTNET = isTestnetNetwork();
@@ -77,6 +85,8 @@ export default function WalletPage() {
   const router = useRouter();
   const { isAuthenticated, isLoading: authLoading } = useAuth();
   const [activeTab, setActiveTab] = useState<Tab>('overview');
+  const [showMergeModal, setShowMergeModal] = useState(false);
+  const [destinationPublicKey, setDestinationPublicKey] = useState('');
 
   const {
     wallets,
@@ -92,6 +102,7 @@ export default function WalletPage() {
     createWallet,
     importWallet,
     deleteWallet,
+    refreshWallets,
     refreshBalance,
     sendPayment,
     setupMultiSig,
@@ -308,6 +319,67 @@ export default function WalletPage() {
                   />
                 </div>
               )}
+
+              {activeTab === 'merge' && (
+                <div>
+                  <h2 className="text-lg font-semibold text-gray-900 mb-4">Account Merge</h2>
+                  <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4 max-w-xl">
+                    <p className="text-sm text-gray-600">
+                      Consolidate two Stellar accounts. All assets are transferred to the destination account before the
+                      source account is closed. The merge is recorded in your audit trail and transaction history.
+                    </p>
+                    <div className="space-y-2 text-sm">
+                      <div className="flex justify-between bg-gray-50 rounded-lg px-3 py-2">
+                        <span className="text-gray-500">Source (will be closed)</span>
+                        <span className="font-mono text-gray-900">{selectedWallet?.publicKey || '—'}</span>
+                      </div>
+                      <div className="flex justify-between bg-gray-50 rounded-lg px-3 py-2">
+                        <span className="text-gray-500">Destination</span>
+                        <select
+                          className="font-mono text-gray-900 bg-transparent"
+                          aria-label="Destination wallet"
+                          value={destinationPublicKey}
+                          onChange={(e) => setDestinationPublicKey(e.target.value)}
+                        >
+                          <option value="" disabled>
+                            Select destination wallet
+                          </option>
+                          {wallets
+                            .filter((w) => w.publicKey !== selectedWallet?.publicKey)
+                            .map((w) => (
+                              <option key={w.publicKey} value={w.publicKey}>
+                                {w.label} ({w.publicKey.slice(0, 8)}…)
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setShowMergeModal(true)}
+                      disabled={!selectedWallet || !destinationPublicKey || destinationPublicKey === selectedWallet?.publicKey}
+                      className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2"
+                    >
+                      <GitMerge size={16} /> Start Merge Flow
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <AccountMergeModal
+                isOpen={showMergeModal}
+                onClose={() => setShowMergeModal(false)}
+                sourceAccount={selectedWallet?.publicKey || ''}
+                destinationAccount={destinationPublicKey}
+                onMergeComplete={async (closedAccount) => {
+                  // The source account was closed on-chain and removed
+                  // server-side — drop it from the local list too, then reload.
+                  const { walletService } = await import('../lib/wallet/walletService');
+                  const closed = wallets.find(w => w.publicKey === closedAccount);
+                  if (closed) walletService.deleteWallet(closed.id);
+                  refreshWallets();
+                  setActiveTab('overview');
+                }}
+              />
             </main>
           </div>
         </div>

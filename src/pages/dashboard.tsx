@@ -10,8 +10,13 @@ import { useTranslation } from '@/i18n';
 import { medicalRecordsAPI } from '@/lib/api/medicalRecordsAPI';
 import { petAPI } from '@/lib/api/petAPI';
 import { userAPI } from '@/lib/api/userAPI';
+import { vaccinationsAPI } from '@/lib/api/vaccinationsAPI';
 import { formatNumber } from '@/utils/formatCurrency';
 import PetSharingSummary from '@/components/Pets/PetSharingSummary';
+import {
+  getVaccinationStatus,
+  type PetVaccinationStatus,
+} from '@/components/Pets/VaccinationStatusBadge';
 import DraggablePetList from '@/components/Dashboard/DraggablePetList';
 import {
   HealthSparkline,
@@ -70,6 +75,9 @@ function DashboardContent({ user }: { user: User }) {
   const [medicalRecordCount, setMedicalRecordCount] = useState<number | null>(null);
   const [sessionCount, setSessionCount] = useState<number | null>(null);
   const [healthTrends, setHealthTrends] = useState<PetHealthTrend[]>([]);
+  const [vaccinationStatuses, setVaccinationStatuses] = useState<
+    Record<string, PetVaccinationStatus>
+  >({});
 
   // Data freshness: first pet id (if any) drives per-pet probes
   const [firstPetId, setFirstPetId] = useState<string | undefined>(undefined);
@@ -108,6 +116,22 @@ function DashboardContent({ user }: { user: User }) {
           )
         );
         if (!cancelled) setHealthTrends(trends);
+
+        const statuses = await Promise.all(
+          pets.map((pet) =>
+            vaccinationsAPI
+              .getByPetId(pet.id)
+              .then((records) => [pet.id, getVaccinationStatus(records)] as const)
+              .catch(() => null)
+          )
+        );
+        if (!cancelled) {
+          setVaccinationStatuses(
+            Object.fromEntries(
+              statuses.filter((entry): entry is readonly [string, PetVaccinationStatus] => entry !== null)
+            )
+          );
+        }
       })
       .catch(() => {
         if (!cancelled) {
@@ -234,7 +258,7 @@ function DashboardContent({ user }: { user: User }) {
             </Link>
           </div>
           <div className="px-6 py-4">
-            <DraggablePetList pets={pets} />
+            <DraggablePetList pets={pets} vaccinationStatuses={vaccinationStatuses} />
           </div>
         </div>
       )}
