@@ -1,6 +1,17 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  images: {
+    // Serve modern formats (WebP/AVIF) where the browser supports them.
+    formats: ['image/avif', 'image/webp'],
+    // Allow optimization of pet photos served from remote upload hosts.
+    remotePatterns: [
+      {
+        protocol: 'https',
+        hostname: '**',
+      },
+    ],
+  },
   experimental: {
     // Split analytics chart modules into separate chunks so the /analytics
     // route does not eagerly load every chart component in the initial bundle.
@@ -26,6 +37,21 @@ const nextConfig = {
               enforce: true,
               priority: 20,
             },
+          },
+        },
+      };
+    }
+    return config;
+  },
+  async headers() {
+    return [
+      {
+        // Public emergency profiles: never index, never leak referrer, never cache.
+        source: '/emergency/:path*',
+        headers: [
+          {
+            key: 'X-Robots-Tag',
+            value: 'noindex, noarchive, nosnippet, nofollow',
           },
         },
       };
