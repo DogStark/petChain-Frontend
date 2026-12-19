@@ -6,6 +6,7 @@ import {
   Droplets, Stethoscope, Bone, FlaskConical,
 } from 'lucide-react';
 import { SkeletonLine } from '@/components/Skeleton';
+import ReferenceRangeBar, { isRenderableRange } from './ReferenceRangeBar';
 
 type SortKey = 'date' | 'name' | 'status';
 type SortDir = 'asc' | 'desc';
@@ -281,6 +282,9 @@ export default function ResultList({
                 </div>
               </div>
             </div>
+            {typeof result.value === 'number' && isRenderableRange(result.value, result.referenceRange) && (
+              <ReferenceRangeBar value={result.value} referenceRange={result.referenceRange} />
+            )}
             {isExpanded && <ResultDetailPanel result={result} />}
           </div>
         );
