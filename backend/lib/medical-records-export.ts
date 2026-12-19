@@ -56,11 +56,45 @@ export interface LabResultRecord {
   notes?: string;
 }
 
+export type MedicationDoseStatus = 'given' | 'skipped' | 'due' | 'overdue';
+
+export interface MedicationAdministrationRecord {
+  medicationName: string;
+  date: string;
+  status: MedicationDoseStatus;
+  dosage?: string;
+  notes?: string;
+}
+
 export interface EmergencyContact {
   name: string;
   relationship?: string;
   phone: string;
   email?: string;
+}
+
+export type ClinicalNoteReviewStatus =
+  | 'draft'
+  | 'under_review'
+  | 'approved'
+  | 'changes_requested';
+
+export interface ClinicalNoteReview {
+  status: ClinicalNoteReviewStatus;
+  submittedBy?: string;
+  reviewerName?: string;
+  reviewerRole?: string;
+  comments?: string;
+  reviewedAt?: string;
+}
+
+export interface ClinicalNoteRecord {
+  id?: string;
+  title?: string;
+  content?: string;
+  authorName?: string;
+  createdAt?: string;
+  review?: ClinicalNoteReview;
 }
 
 export interface MedicalRecordsExportData {
@@ -69,11 +103,25 @@ export interface MedicalRecordsExportData {
   surgeries: SurgeryRecord[];
   allergies: AllergyRecord[];
   medications: MedicationRecord[];
+  medicationAdministrations?: MedicationAdministrationRecord[];
   labResults?: LabResultRecord[];
   emergencyContacts: EmergencyContact[];
+  clinicalNotes?: ClinicalNoteRecord[];
 }
 
 export type ExportFormat = 'pdf' | 'csv';
+
+const REVIEW_STATUS_LABELS: Record<ClinicalNoteReviewStatus, string> = {
+  draft: 'Draft',
+  under_review: 'Under Review',
+  approved: 'Approved',
+  changes_requested: 'Changes Requested',
+};
+
+function formatReviewStatus(status?: ClinicalNoteReviewStatus): string {
+  if (!status) return REVIEW_STATUS_LABELS.draft;
+  return REVIEW_STATUS_LABELS[status] || status;
+}
 
 const CSV_SECTIONS: Array<{
   key: keyof Omit<MedicalRecordsExportData, 'pet'>;
@@ -99,6 +147,11 @@ const CSV_SECTIONS: Array<{
     key: 'medications',
     title: 'Medications',
     columns: ['name', 'dosage', 'frequency', 'startDate', 'endDate', 'prescribedBy'],
+  },
+  {
+    key: 'medicationAdministrations',
+    title: 'Medication Administration History',
+    columns: ['medicationName', 'date', 'status', 'dosage', 'notes'],
   },
   {
     key: 'labResults',
@@ -259,13 +312,35 @@ export function buildMedicalRecordsCsv(data: MedicalRecordsExportData): string {
     }
   }
 
+  if (data.clinicalNotes && data.clinicalNotes.length) {
+    lines.push('');
+    lines.push('Clinical Notes');
+    lines.push('title,authorName,createdAt,reviewStatus,reviewerName,reviewComments,reviewedAt,content');
+    for (const note of data.clinicalNotes) {
+      lines.push(
+        [
+          note.title,
+          note.authorName,
+          note.createdAt,
+          formatReviewStatus(note.review?.status),
+          note.review?.reviewerName,
+          note.review?.comments,
+          note.review?.reviewedAt,
+          note.content,
+        ]
+          .map((value) => escapeCsvValue(value))
+          .join(',')
+      );
+    }
+  }
+
   return lines.join('\r\n');
 }
 
 /**
  * Builds a printable HTML document suitable for PDF generation/printing.
  * Includes pet details, vaccination history, surgery records, allergies,
- * current medications, and emergency contacts.
+ * current medications, medication administration history, and emergency contacts.
  */
 export function buildMedicalRecordsHtml(data: MedicalRecordsExportData): string {
   const renderTable = (title: string, columns: string[], rows: Array<Record<string, unknown>>) => {
@@ -306,6 +381,23 @@ export function buildMedicalRecordsHtml(data: MedicalRecordsExportData): string 
     )
   ).join('\n');
 
+  const clinicalNotesSection = data.clinicalNotes && data.clinicalNotes.length
+    ? renderTable(
+        'Clinical Notes',
+        ['title', 'authorName', 'createdAt', 'reviewStatus', 'reviewerName', 'reviewComments', 'reviewedAt', 'content'],
+        data.clinicalNotes.map((note) => ({
+          title: note.title,
+          authorName: note.authorName,
+          createdAt: note.createdAt,
+          reviewStatus: formatReviewStatus(note.review?.status),
+          reviewerName: note.review?.reviewerName,
+          reviewComments: note.review?.comments,
+          reviewedAt: note.review?.reviewedAt,
+          content: note.content,
+        }))
+      )
+    : '';
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -325,6 +417,7 @@ export function buildMedicalRecordsHtml(data: MedicalRecordsExportData): string 
   <h1>Medical Records: ${escapeHtml(pet.name)}</h1>
   ${petDetails}
   ${sections}
+  ${clinicalNotesSection}
 </body>
 </html>`;
 }

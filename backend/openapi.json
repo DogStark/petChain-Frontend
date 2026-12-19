@@ -268,6 +268,117 @@
           }
         }
       }
+    },
+    "/medications/administration-history": {
+      "get": {
+        "summary": "Get medication administration history calendar",
+        "description": "Returns a monthly grid of medication administration history for the authenticated pet owner. Each dose is color-coded by status (given, skipped, due, overdue). Supports filtering by medication when multiple are active and exporting the history as PDF or CSV.",
+        "operationId": "getMedicationAdministrationHistory",
+        "tags": ["medical-records", "prescriptions"],
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^\\d{4}-\\d{2}$" },
+            "description": "Month to render in YYYY-MM format"
+          },
+          {
+            "name": "medicationId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Filter the calendar to a single active medication"
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["json", "csv", "pdf"], "default": "json" },
+            "description": "Response format. Use csv or pdf to export the administration history."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Medication administration history calendar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MedicationAdministrationCalendar"
+                }
+              },
+              "text/csv": {
+                "schema": { "type": "string" }
+              },
+              "application/pdf": {
+                "schema": { "type": "string", "format": "binary" }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid month or export format",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/medications/administration-history/doses": {
+      "post": {
+        "summary": "Log a medication dose",
+        "description": "Records a dose for a medication on a given date. Used when clicking a calendar cell to log a dose.",
+        "operationId": "logMedicationDose",
+        "tags": ["medical-records", "prescriptions"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MedicationDoseLogRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Dose recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MedicationDose"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid dose payload",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -301,6 +412,57 @@
             "type": "string",
             "description": "Security warning reminding the user to store the exported keystore file securely"
           }
+        }
+      },
+      "MedicationDoseStatus": {
+        "type": "string",
+        "enum": ["given", "skipped", "due", "overdue"],
+        "description": "Status of a scheduled medication dose"
+      },
+      "MedicationDose": {
+        "type": "object",
+        "required": ["id", "medicationId", "date", "status"],
+        "properties": {
+          "id": { "type": "string" },
+          "medicationId": { "type": "string" },
+          "medicationName": { "type": "string" },
+          "date": { "type": "string", "format": "date" },
+          "status": { "$ref": "#/components/schemas/MedicationDoseStatus" },
+          "administeredAt": { "type": "string", "format": "date-time" },
+          "notes": { "type": "string" }
+        }
+      },
+      "MedicationAdministrationCalendar": {
+        "type": "object",
+        "required": ["month", "medications", "doses"],
+        "properties": {
+          "month": { "type": "string", "description": "Month rendered in YYYY-MM format" },
+          "medications": {
+            "type": "array",
+            "description": "Active medications available for filtering",
+            "items": {
+              "type": "object",
+              "required": ["id", "name"],
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" }
+              }
+            }
+          },
+          "doses": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/MedicationDose" }
+          }
+        }
+      },
+      "MedicationDoseLogRequest": {
+        "type": "object",
+        "required": ["medicationId", "date", "status"],
+        "properties": {
+          "medicationId": { "type": "string" },
+          "date": { "type": "string", "format": "date" },
+          "status": { "$ref": "#/components/schemas/MedicationDoseStatus" },
+          "notes": { "type": "string" }
         }
       },
       "PetSharingRoleRequest": {
@@ -414,7 +576,6 @@
     }
   }
 }
-          }
         }
       },
       "Error": {

@@ -133,6 +133,22 @@ function buildCsv(data: {
 
   sections.push(
     toCsvSection(
+      'Medication Administration History',
+      ['Medication', 'Date', 'Status', 'Dosage', 'Notes'],
+      data.medications.flatMap((m) =>
+        (m.administrations ?? []).map((a: any) => [
+          m.name ?? m.medicationName,
+          formatDate(a.administeredAt ?? a.date),
+          a.status,
+          a.dosage ?? m.dosage,
+          a.notes,
+        ]),
+      ),
+    ),
+  );
+
+  sections.push(
+    toCsvSection(
       'Emergency Contacts',
       ['Name', 'Relationship', 'Phone', 'Email'],
       data.emergencyContacts.map((c) => [
@@ -250,6 +266,20 @@ function buildPdfHtml(data: {
       formatDate(m.startDate),
       redactEncryptedNotes(m.notes, m.encrypted),
     ]),
+  )}
+
+  <h2>Medication Administration History</h2>
+  ${table(
+    ['Medication', 'Date', 'Status', 'Dosage', 'Notes'],
+    data.medications.flatMap((m) =>
+      (m.administrations ?? []).map((a: any) => [
+        m.name ?? m.medicationName,
+        formatDate(a.administeredAt ?? a.date),
+        a.status,
+        a.dosage ?? m.dosage,
+        a.notes,
+      ]),
+    ),
   )}
 
   <h2>Emergency Contacts</h2>
@@ -415,7 +445,7 @@ export async function GET(
         vaccinations: true,
         surgeries: true,
         allergies: true,
-        medications: true,
+        medications: { include: { administrations: true } },
         emergencyContacts: true,
       },
     });
@@ -448,7 +478,8 @@ export async function GET(
       emergencyContacts: pet.emergencyContacts ?? [],
     };
 
-    const filenameBase = `medical-records-${pet.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
+    const safeName = String(pet.name ?? 'pet').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const filenameBase = `medical-records-${String(pet.name ?? 'pet').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
 
     if (format === 'csv') {
       const csv = buildCsv(payload);
