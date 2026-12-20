@@ -1,8 +1,9 @@
 import type { GetServerSideProps } from 'next';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import ProtectedRoute from '@/components/ProtectedRoute';
+import QuickVisitModal from '@/components/Dashboard/QuickVisitModal';
 import { SkeletonAvatar, SkeletonLine } from '@/components/Skeleton';
 import DataFreshnessPanel from '@/components/DataFreshnessPanel';
 import { useAuth, type User } from '@/contexts/AuthContext';
@@ -61,7 +62,22 @@ function DashboardContent({ user }: { user: User }) {
   const [petCount, setPetCount] = useState<number | null>(null);
   const [pets, setPets] = useState<Array<{ id: string; name: string }>>([]);
   const [medicalRecordCount, setMedicalRecordCount] = useState<number | null>(null);
+  const [medicalRecordCountError, setMedicalRecordCountError] = useState<string | null>(null);
   const [sessionCount, setSessionCount] = useState<number | null>(null);
+  const [isQuickVisitOpen, setQuickVisitOpen] = useState(false);
+
+  const refreshMedicalRecordCount = useCallback(async (petList: Array<{ id: string; name: string }>) => {
+    try {
+      const recordCounts = await Promise.all(
+        petList.map((pet) => medicalRecordsAPI.getByPetId(pet.id).then((records) => records.length))
+      );
+      setMedicalRecordCount(recordCounts.reduce((a, b) => a + b, 0));
+      setMedicalRecordCountError(null);
+    } catch {
+      setMedicalRecordCount(null);
+      setMedicalRecordCountError('Medical record totals could not be refreshed.');
+    }
+  }, []);
 
   // Data freshness: first pet id (if any) drives per-pet probes
   const [firstPetId, setFirstPetId] = useState<string | undefined>(undefined);
@@ -81,15 +97,7 @@ function DashboardContent({ user }: { user: User }) {
           setFirstPetId(pets[0].id);
         }
 
-        const recordCounts = await Promise.all(
-          pets.map((pet) =>
-            medicalRecordsAPI
-              .getByPetId(pet.id)
-              .then((records) => records.length)
-              .catch(() => 0)
-          )
-        );
-        if (!cancelled) setMedicalRecordCount(recordCounts.reduce((a, b) => a + b, 0));
+        await refreshMedicalRecordCount(pets);
       })
       .catch(() => {
         if (!cancelled) {
@@ -111,10 +119,32 @@ function DashboardContent({ user }: { user: User }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refreshMedicalRecordCount]);
 
   return (
     <div className="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
+      <div className="mb-6 flex flex-col gap-3 rounded-lg bg-white p-5 shadow sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-lg font-medium text-gray-900">Quick actions</h2>
+          <p className="mt-1 text-sm text-gray-600">Record a vet visit without opening a pet profile.</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setQuickVisitOpen(true)}
+          disabled={pets.length === 0}
+          className="w-full rounded-md bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+        >
+          Log a vet visit
+        </button>
+      </div>
+      {medicalRecordCountError && <p role="alert" className="mb-4 text-sm text-red-700">{medicalRecordCountError}</p>}
+      {isQuickVisitOpen && (
+        <QuickVisitModal
+          pets={pets}
+          onClose={() => setQuickVisitOpen(false)}
+          onSaved={() => refreshMedicalRecordCount(pets)}
+        />
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         <div className="bg-white overflow-hidden shadow rounded-lg">
           <div className="p-5">
