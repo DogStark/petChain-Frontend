@@ -1,3 +1,5 @@
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { ClinicDomainEvent, MedicalRecordEventPayload } from '../vet-clinics/webhooks/clinic-webhook-events';
 import {
   Injectable,
   NotFoundException,
@@ -37,6 +39,7 @@ export class MedicalRecordsService {
     private readonly versionRepository: Repository<RecordVersion>,
     private readonly auditService: AuditService,
     @Optional() private readonly hashAnchoringService?: HashAnchoringService,
+    @Optional() private readonly events?: EventEmitter2,
   ) {}
 
   async create(
@@ -69,6 +72,20 @@ export class MedicalRecordsService {
 
     // Queue blockchain anchor (fire-and-forget)
     this.hashAnchoringService?.queueAnchor(savedRecord.id).catch(() => null);
+
+    // Notify clinic integrations (webhooks, #1648).
+    const recordEvent: MedicalRecordEventPayload = {
+      medicalRecordId: savedRecord.id,
+      petId: savedRecord.petId,
+      vetId: savedRecord.vetId ?? null,
+      recordType: savedRecord.recordType,
+      visitDate: savedRecord.visitDate,
+    };
+    try {
+      this.events?.emit(ClinicDomainEvent.MEDICAL_RECORD_CREATED, recordEvent);
+    } catch {
+      // Integrations must never break record creation.
+    }
 
     return this.findOne(savedRecord.id);
   }
