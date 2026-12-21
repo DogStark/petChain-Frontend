@@ -134,4 +134,40 @@ describe('JwtStrategy', () => {
       );
     });
   });
+
+  describe('device session binding (#1651)', () => {
+    const activeUser = { id: 'user-1', email: 'u@example.test', isActive: true, passwordChangedAt: null };
+    const config = {
+      get: jest.fn((key: string) => (key === 'auth.jwtSecret' ? 'test-secret-key-min-32-chars-for-jwt-strategy' : null)),
+    };
+
+    it('rejects a token whose device session was revoked', async () => {
+      const sessions = { findOne: jest.fn().mockResolvedValue(null) };
+      const bound = new JwtStrategy(config as any, { findOne: jest.fn().mockResolvedValue({ ...activeUser }) } as any, sessions as any);
+
+      await expect(bound.validate({ sub: 'user-1', email: 'u@example.test', sid: 'sess-gone' })).rejects.toThrow(
+        'Session has been revoked',
+      );
+      expect(sessions.findOne).toHaveBeenCalledWith({ where: { id: 'sess-gone', userId: 'user-1' } });
+    });
+
+    it('accepts a token for an active session and exposes its id as the current session', async () => {
+      const sessions = { findOne: jest.fn().mockResolvedValue({ id: 'sess-1' }) };
+      const bound = new JwtStrategy(config as any, { findOne: jest.fn().mockResolvedValue({ ...activeUser }) } as any, sessions as any);
+
+      await expect(bound.validate({ sub: 'user-1', email: 'u@example.test', sid: 'sess-1' })).resolves.toEqual(
+        expect.objectContaining({ id: 'user-1', sessionId: 'sess-1' }),
+      );
+    });
+
+    it('accepts older tokens without a session id', async () => {
+      const sessions = { findOne: jest.fn() };
+      const bound = new JwtStrategy(config as any, { findOne: jest.fn().mockResolvedValue({ ...activeUser }) } as any, sessions as any);
+
+      await expect(bound.validate({ sub: 'user-1', email: 'u@example.test' })).resolves.toEqual(
+        expect.objectContaining({ id: 'user-1' }),
+      );
+      expect(sessions.findOne).not.toHaveBeenCalled();
+    });
+  });
 });

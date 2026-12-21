@@ -39,6 +39,7 @@ import { PermissionsService } from './services/permissions.service';
 import { RolesPermissionsSeeder } from './seeds/roles-permissions.seed';
 import { RedisService } from './services/redis.service';
 import { OAuthService } from './services/oauth.service';
+import { DeviceSessionsService } from './services/device-sessions.service';
 import { SmsModule } from '../modules/sms/sms.module';
 import { EmailModule } from '../modules/email/email.module';
 import { EmailService as AppEmailService } from '../modules/email/email.service';
@@ -108,6 +109,7 @@ import { EmailService as AppEmailService } from '../modules/email/email.service'
     RolesService,
     PermissionsService,
     RolesPermissionsSeeder,
+    DeviceSessionsService,
     EmailNotificationService,
     SessionService,
     PasswordResetService,
@@ -124,6 +126,7 @@ import { EmailService as AppEmailService } from '../modules/email/email.service'
     RolesService,
     PermissionsService,
     OAuthService,
+    DeviceSessionsService,
   ],
 })
 export class AuthModule {}

@@ -88,6 +88,31 @@ export class EmailNotificationService {
     await this.sendMailSafe(to, subject, text);
   }
 
+  /**
+   * Security notice sent when one or more device sessions are revoked (#1651).
+   */
+  async sendSessionsRevokedEmail(
+    to: string,
+    sessions: Array<{ device: string; ipAddress: string; location: string }>,
+    revokedAt: Date,
+  ): Promise<void> {
+    const subject =
+      sessions.length === 1
+        ? 'A device was signed out of your PetChain account'
+        : `${sessions.length} devices were signed out of your PetChain account`;
+    const text = [
+      'The following session(s) were revoked from your account and can no longer be used:',
+      '',
+      ...sessions.map((s) => `- ${s.device} · IP ${s.ipAddress || 'unknown'} · ${s.location}`),
+      '',
+      `Time (UTC): ${revokedAt.toISOString()}`,
+      '',
+      'If you did not do this, reset your password immediately and review your active sessions.',
+    ].join('\n');
+
+    await this.sendMailSafe(to, subject, text);
+  }
+
   private getTransporter(): Transporter | null {
     const host = this.configService.get<string>('EMAIL_HOST');
     const portRaw = this.configService.get<string>('EMAIL_PORT');

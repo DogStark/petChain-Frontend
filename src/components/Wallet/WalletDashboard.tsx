@@ -15,6 +15,8 @@ import type { WalletAccount, WalletMonitoringData } from '../../types/wallet';
 import { formatBalance } from '../../utils/formatCurrency';
 import ConfirmationDialog from './ConfirmationDialog';
 import WalletAssetList from './WalletAssetList';
+import AddTrustlineForm from './AddTrustlineForm';
+import { useAssetValuations } from '@/hooks/useAssetValuations';
 import SafeExternalLink from '@/components/SafeExternalLink';
 import { useAnnouncement } from '@/hooks/useAnnouncement';
 
@@ -31,6 +33,8 @@ interface Props {
   onDeleteWallet: (id: string, pin: string) => Promise<void>;
   isTestnet: boolean;
   loading: boolean;
+  /** Adds a trustline for the selected wallet (#1650). */
+  onAddTrustline?: (pin: string, assetCode: string, issuer: string) => Promise<unknown>;
 }
 
 interface FeeHistoryPoint {
@@ -144,6 +148,7 @@ export default function WalletDashboard({
   onDeleteWallet,
   isTestnet,
   loading,
+  onAddTrustline,
 }: Props) {
   const { announce } = useAnnouncement();
   const [copied, setCopied] = useState(false);
@@ -183,6 +188,11 @@ export default function WalletDashboard({
   }
 
   const xlmBalance = accountData?.balances.find((b) => b.asset_type === 'native');
+  // All trustlines with USD value and issuer logos (#1650).
+  const valuedBalances = useAssetValuations(
+    accountData?.balances ?? [],
+    selectedWallet?.network ?? (isTestnet ? 'TESTNET' : 'PUBLIC'),
+  );
 
   const feeHistory: FeeHistoryPoint[] = useMemo(() => {
     const txs = (accountData as unknown as { transactions?: Array<Record<string, unknown>> })?.transactions;
@@ -318,6 +328,18 @@ export default function WalletDashboard({
 
             <WalletAddressQR address={selectedWallet.publicKey} />
           </div>
+
+          {accountData && (
+            <WalletAssetList
+              balances={valuedBalances}
+              walletId={selectedWallet.id}
+              network={selectedWallet.network}
+              onRefresh={onRefreshBalance}
+              isRefreshing={balanceLoading}
+            />
+          )}
+
+          {onAddTrustline && <AddTrustlineForm onAddTrustline={onAddTrustline} disabled={loading} />}
 
           <FeeHistoryChart points={feeHistory} />
 

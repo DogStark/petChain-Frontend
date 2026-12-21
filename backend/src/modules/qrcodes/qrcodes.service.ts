@@ -3,11 +3,25 @@ import {
   NotFoundException,
   BadRequestException,
   InternalServerErrorException,
+  Logger,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { QRCode } from './entities/qrcode.entity';
 import { QRCodeScan } from './entities/qrcode-scan.entity';
+import { Pet } from '../pets/entities/pet.entity';
+import { NotificationsService } from '../notifications/notifications.service';
+import { NotificationCategory } from '../notifications/entities/notification.entity';
+
+/**
+ * Stable scan URL for a pet (#1649). Printed tags point here, and the scan
+ * page always loads the pet's current data, so profile edits never require a
+ * new QR code.
+ */
+export function stableScanUrl(petId: string): string {
+  return `${process.env.FRONTEND_URL || 'http://localhost:3000'}/scan/${petId}`;
+}
 import { CreateQRCodeDto, BatchCreateQRCodeDto } from './dto/create-qrcode.dto';
 import { UpdateQRCodeDto } from './dto/update-qrcode.dto';
 import { ScanQRCodeDto } from './dto/scan-qrcode.dto';
@@ -17,6 +31,7 @@ import * as CryptoJS from 'crypto-js';
 
 @Injectable()
 export class QRCodesService {
+  private readonly logger = new Logger(QRCodesService.name);
   private readonly encryptionKey: string;
 
   constructor(
@@ -24,6 +39,11 @@ export class QRCodesService {
     private qrcodeRepository: Repository<QRCode>,
     @InjectRepository(QRCodeScan)
     private scanRepository: Repository<QRCodeScan>,
+    @Optional()
+    @InjectRepository(Pet)
+    private petRepository?: Repository<Pet>,
+    @Optional()
+    private notificationsService?: NotificationsService,
   ) {
     const key = process.env.QR_ENCRYPTION_KEY;
     if (!key) {
@@ -125,7 +145,7 @@ export class QRCodesService {
       throw new NotFoundException('QR code not found');
     }
 
-    const url = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/scan/${qrcode.qrCodeId}`;
+    const url = stableScanUrl(qrcode.petId);
     const width = options?.width || 512;
     const margin = options?.margin || 1;
 
@@ -161,7 +181,7 @@ export class QRCodesService {
       throw new NotFoundException('QR code not found');
     }
 
-    const url = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/scan/${qrcode.qrCodeId}`;
+    const url = stableScanUrl(qrcode.petId);
 
     // High resolution for printing (300 DPI equivalent)
     const printWidth = 2000;
@@ -187,6 +207,8 @@ export class QRCodesService {
       throw new NotFoundException('QR code not found');
     }
 
+    const oldQrCodeId = qrcode.qrCodeId;
+
     // Generate new QR code ID
     qrcode.qrCodeId = this.generateQRCodeId();
 
@@ -195,7 +217,50 @@ export class QRCodesService {
     qrcode.encryptedData = this.encryptData(payload);
     qrcode.scanCount = 0; // Reset scan count
 
-    return await this.qrcodeRepository.save(qrcode);
+    const saved = await this.qrcodeRepository.save(qrcode);
+    await this.notifyOwnerOfRegeneration(saved, oldQrCodeId);
+    return saved;
+  }
+
+  /**
+   * Active tag for a pet, used by the stable /scan/[pet-id] URL (#1649).
+   * Returns the most recent active QR code, or 404 when every tag for the pet
+   * has been revoked (so revoking still disables scans).
+   */
+  async findActiveByPetId(petId: string): Promise<QRCode> {
+    const qrcode = await this.qrcodeRepository.findOne({
+      where: { petId, isActive: true },
+      order: { updatedAt: 'DESC' },
+    });
+    if (!qrcode) {
+      throw new NotFoundException('No active QR code for this pet');
+    }
+    return qrcode;
+  }
+
+  /**
+   * Regeneration replaces the tag's code, so tags printed with the old
+   * code-based link (/scan/<old code>) stop working. Tags that use the stable
+   * pet link keep working. Tell the owner either way (#1649).
+   */
+  private async notifyOwnerOfRegeneration(qrcode: QRCode, oldQrCodeId: string): Promise<void> {
+    if (!this.notificationsService || !this.petRepository) return;
+    try {
+      const pet = await this.petRepository.findOne({ where: { id: qrcode.petId } });
+      if (!pet?.ownerId) return;
+      await this.notificationsService.create({
+        userId: pet.ownerId,
+        title: `QR tag regenerated for ${pet.name}`,
+        message:
+          `Tag ${oldQrCodeId} was replaced by ${qrcode.qrCodeId}. Printed tags that link to the old code ` +
+          `no longer open ${pet.name}'s profile; please reprint them. Tags that link to ${stableScanUrl(pet.id)} keep working.`,
+        category: NotificationCategory.SYSTEM,
+        actionUrl: `${process.env.FRONTEND_URL || 'http://localhost:3000'}/qrcode`,
+        metadata: { petId: pet.id, oldQrCodeId, newQrCodeId: qrcode.qrCodeId, scanUrl: stableScanUrl(pet.id) },
+      });
+    } catch (err) {
+      this.logger.warn(`Could not notify owner about QR regeneration for pet ${qrcode.petId}: ${(err as Error).message}`);
+    }
   }
 
   /**

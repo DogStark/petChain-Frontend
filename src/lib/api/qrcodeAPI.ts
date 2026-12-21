@@ -122,6 +122,19 @@ export class QRCodeAPI {
     return data;
   }
 
+  /** Active tag for a pet, for the stable /scan/[pet-id] URL (#1649). */
+  async getActiveForPet(petId: string): Promise<QRCodeRecord> {
+    try {
+      const { data } = await this.api.get(`/pet/${safeUuid(petId)}/active`);
+      return data;
+    } catch (err) {
+      if (axios.isAxiosError(err) && err.response?.status === 429) {
+        throw Object.assign(new Error('Rate limited'), { status: 429 });
+      }
+      throw err;
+    }
+  }
+
   async getOne(qrCodeId: string): Promise<QRCodeRecord> {
     const safe = safeQrId(qrCodeId);
     try {

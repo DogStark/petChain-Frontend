@@ -163,7 +163,25 @@ export default function WalletAssetList({
             </div>
           )}
         </div>
-        <p className="text-3xl font-bold text-gray-900">{formatBalance(balance.balance)}</p>
+        <div className="flex items-center gap-3">
+          {balance.logoUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={balance.logoUrl}
+              alt={`${balance.asset_code ?? 'Asset'} logo`}
+              width={32}
+              height={32}
+              className="h-8 w-8 rounded-full object-contain"
+              loading="lazy"
+            />
+          )}
+          <p className="text-3xl font-bold text-gray-900">{formatBalance(balance.balance)}</p>
+        </div>
+        {!isNative && balance.asset_issuer && (
+          <p className="text-xs text-gray-500 mt-1" title={balance.asset_issuer}>
+            {balance.asset_code} · Issuer {balance.asset_issuer.slice(0, 4)}…{balance.asset_issuer.slice(-4)}
+          </p>
+        )}
         {fiat && <p className="text-sm text-gray-500 mt-1">≈ {fiat}</p>}
         {isNative && <p className="text-sm text-gray-400 mt-1">Stellar Lumens</p>}
         {!isNative && balance.limit && (
