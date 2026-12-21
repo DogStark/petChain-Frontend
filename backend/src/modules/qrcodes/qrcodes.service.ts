@@ -3,17 +3,29 @@ import {
   NotFoundException,
   BadRequestException,
   InternalServerErrorException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { QRCode } from './entities/qrcode.entity';
 import { QRCodeScan } from './entities/qrcode-scan.entity';
+import { PetPhoto } from '../pets/entities/pet-photo.entity';
 import { CreateQRCodeDto, BatchCreateQRCodeDto } from './dto/create-qrcode.dto';
 import { UpdateQRCodeDto } from './dto/update-qrcode.dto';
 import { ScanQRCodeDto } from './dto/scan-qrcode.dto';
 import { randomBytes } from 'crypto';
 import * as QRCodeLib from 'qrcode';
 import * as CryptoJS from 'crypto-js';
+
+export interface PublicGalleryPhoto {
+  id: string;
+  photoUrl: string;
+  thumbnailUrl: string;
+  takenAt: string | null;
+  caption: string | null;
+  healthCategory: string | null;
+  createdAt: Date;
+}
 
 @Injectable()
 export class QRCodesService {
@@ -24,6 +36,9 @@ export class QRCodesService {
     private qrcodeRepository: Repository<QRCode>,
     @InjectRepository(QRCodeScan)
     private scanRepository: Repository<QRCodeScan>,
+    @Optional()
+    @InjectRepository(PetPhoto)
+    private photoRepository?: Repository<PetPhoto>,
   ) {
     const key = process.env.QR_ENCRYPTION_KEY;
     if (!key) {
@@ -212,6 +227,33 @@ export class QRCodesService {
     }
 
     return qrcode;
+  }
+
+  /**
+   * Read-only photo gallery for the public scan view, so a finder can share it
+   * with a vet (#1644). Only served while the QR code is active, and only the
+   * fields needed to view and compare photos are exposed.
+   */
+  async getGallery(qrCodeId: string): Promise<PublicGalleryPhoto[]> {
+    const qrcode = await this.findOne(qrCodeId);
+    if (!qrcode.isActive) {
+      throw new NotFoundException('QR code not found');
+    }
+    if (!this.photoRepository) return [];
+
+    const photos = await this.photoRepository.find({
+      where: { petId: qrcode.petId },
+      order: { displayOrder: 'ASC', createdAt: 'ASC' },
+    });
+    return photos.map((photo) => ({
+      id: photo.id,
+      photoUrl: photo.photoUrl,
+      thumbnailUrl: photo.thumbnailUrl ?? photo.photoUrl,
+      takenAt: photo.takenAt ?? null,
+      caption: photo.caption ?? null,
+      healthCategory: photo.healthCategory ?? null,
+      createdAt: photo.createdAt,
+    }));
   }
 
   /**

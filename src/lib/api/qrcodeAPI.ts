@@ -94,6 +94,16 @@ function safeQrId(id: string): string {
   return id.replace(/[^a-zA-Z0-9_-]/g, '');
 }
 
+export interface PublicGalleryPhoto {
+  id: string;
+  photoUrl: string;
+  thumbnailUrl: string;
+  takenAt: string | null;
+  caption: string | null;
+  healthCategory: 'wound' | 'skin' | 'weight' | 'general' | null;
+  createdAt: string;
+}
+
 export class QRCodeAPI {
   private api: AxiosInstance;
 
@@ -120,6 +130,12 @@ export class QRCodeAPI {
   async getByPetId(petId: string): Promise<QRCodeRecord[]> {
     const { data } = await this.api.get('/', { params: { petId: safeUuid(petId) } });
     return data;
+  }
+
+  /** Public read-only photo gallery for an active QR tag (#1644). */
+  async getGallery(qrCodeId: string): Promise<PublicGalleryPhoto[]> {
+    const { data } = await this.api.get(`/${safeQrId(qrCodeId)}/gallery`);
+    return Array.isArray(data) ? data : [];
   }
 
   async getOne(qrCodeId: string): Promise<QRCodeRecord> {

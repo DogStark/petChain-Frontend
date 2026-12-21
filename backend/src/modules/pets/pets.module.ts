@@ -6,6 +6,13 @@ import { Breed } from './entities/breed.entity';
 import { PetPhoto } from './entities/pet-photo.entity';
 import { PetShare } from './entities/pet-share.entity';
 import { TimelineShare } from './entities/timeline-share.entity';
+import { PetSitterAccess } from './entities/pet-sitter-access.entity';
+import { PetSitterAccessEvent } from './entities/pet-sitter-access-event.entity';
+import { PetSitterAccessService } from './services/pet-sitter-access.service';
+import {
+  PetSitterAccessController,
+  PublicSitterAccessController,
+} from './controllers/pet-sitter-access.controller';
 import { PetsService } from './pets.service';
 import { PetPhotosService } from './pet-photos.service';
 import { BreedsService } from './breeds.service';
@@ -14,6 +21,7 @@ import { PetPhotosController } from './pet-photos.controller';
 import { BreedsController } from './breeds.controller';
 import { BreedsSeeder } from './seeds/breeds.seed';
 import { ProcessingModule } from '../processing/processing.module';
+import { CdnModule } from '../cdn/cdn.module';
 import { LostPetsModule } from '../lost-pets/lost-pets.module';
 import { AuthModule } from '../../auth/auth.module';
 import { UsersModule } from '../users/users.module';
@@ -37,6 +45,8 @@ import { SharedTimelineController } from './controllers/shared-timeline.controll
       PetPhoto,
       PetShare,
       TimelineShare,
+      PetSitterAccess,
+      PetSitterAccessEvent,
       Vaccination,
       MedicalRecord,
       Prescription,
@@ -45,6 +55,7 @@ import { SharedTimelineController } from './controllers/shared-timeline.controll
     ]),
     MulterModule.register({ storage: require('multer').memoryStorage() }),
     ProcessingModule,
+    CdnModule,
     forwardRef(() => LostPetsModule),
     AuthModule,
     UsersModule,
@@ -56,6 +67,8 @@ import { SharedTimelineController } from './controllers/shared-timeline.controll
     BreedsController,
     PetTimelineController,
     SharedTimelineController,
+    PetSitterAccessController,
+    PublicSitterAccessController,
   ],
   providers: [
     PetsService,
@@ -63,6 +76,7 @@ import { SharedTimelineController } from './controllers/shared-timeline.controll
     BreedsService,
     BreedsSeeder,
     PetTimelineService,
+    PetSitterAccessService,
   ],
   exports: [PetsService, PetPhotosService, BreedsService, PetTimelineService],
 })
