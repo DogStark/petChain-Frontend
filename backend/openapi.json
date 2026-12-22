@@ -57,8 +57,399 @@
               }
             }
           },
+          "403": {
+            "description": "Forbidden: caller is not allowed to export this wallet",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
           "404": {
             "description": "Wallet not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/medical-records/data-quality": {
+      "get": {
+        "summary": "List incomplete medical records in the data-quality queue",
+        "description": "Returns medical records flagged as missing required fields (e.g. a vaccination without a batch number or a lab result without a reference range) so an admin or vet can review and complete them.",
+        "operationId": "listDataQualityRecords",
+        "tags": ["medical-records"],
+        "responses": {
+          "200": {
+            "description": "Data-quality queue retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataQualityQueueResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - admin or vet role required",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/medical-records/data-quality/{recordId}/dismiss": {
+      "post": {
+        "summary": "Dismiss a record from the data-quality queue",
+        "description": "Removes an incomplete medical record from the data-quality queue and records the reason for dismissal.",
+        "operationId": "dismissDataQualityRecord",
+        "tags": ["medical-records"],
+        "parameters": [
+          {
+            "name": "recordId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Identifier of the medical record to dismiss"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DataQualityDismissRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Record dismissed from the data-quality queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataQualityItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dismissal reason is required",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - admin or vet role required",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "Medical record not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pets/{petId}/sharing/{userId}/role": {
+      "put": {
+        "summary": "Assign a role to a shared household member for a pet",
+        "description": "Updates the granular permissions granted to a shared household member for a specific pet. Supported roles are Viewer, Editor, and Admin. The change takes effect immediately and an audit log entry is recorded for each change.",
+        "operationId": "updatePetSharingRole",
+        "tags": ["pets", "sharing"],
+        "parameters": [
+          {
+            "name": "petId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Identifier of the pet"
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Identifier of the shared household member"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PetSharingRoleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Role updated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PetSharingRoleResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid role or request payload",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the pet owner can manage sharing roles",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "Pet or shared user not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/medications/administration-history": {
+      "get": {
+        "summary": "Get medication administration history calendar",
+        "description": "Returns a monthly grid of medication administration history for the authenticated pet owner. Each dose is color-coded by status (given, skipped, due, overdue). Supports filtering by medication when multiple are active and exporting the history as PDF or CSV.",
+        "operationId": "getMedicationAdministrationHistory",
+        "tags": ["medical-records", "prescriptions"],
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^\\d{4}-\\d{2}$" },
+            "description": "Month to render in YYYY-MM format"
+          },
+          {
+            "name": "medicationId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Filter the calendar to a single active medication"
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["json", "csv", "pdf"], "default": "json" },
+            "description": "Response format. Use csv or pdf to export the administration history."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Medication administration history calendar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MedicationAdministrationCalendar"
+                }
+              },
+              "text/csv": {
+                "schema": { "type": "string" }
+              },
+              "application/pdf": {
+                "schema": { "type": "string", "format": "binary" }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid month or export format",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/medications/administration-history/doses": {
+      "post": {
+        "summary": "Log a medication dose",
+        "description": "Records a dose for a medication on a given date. Used when clicking a calendar cell to log a dose.",
+        "operationId": "logMedicationDose",
+        "tags": ["medical-records", "prescriptions"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MedicationDoseLogRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Dose recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MedicationDose"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid dose payload",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pets/duplicates": {
+      "get": {
+        "summary": "List flagged duplicate pet profiles",
+        "description": "Returns pairs of pet profiles within the same household that are likely duplicates (matching name, breed, and date of birth) so the user can review them.",
+        "operationId": "listDuplicatePets",
+        "tags": ["pets"],
+        "responses": {
+          "200": {
+            "description": "Flagged duplicate pet pairs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/DuplicatePetPair" }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pets/duplicates/merge": {
+      "post": {
+        "summary": "Merge duplicate pet profiles",
+        "description": "Merges a duplicate pet profile into a canonical record. All medical history from both records is retained on the canonical record, and the duplicate is marked as merged (not hard-deleted) for audit purposes.",
+        "operationId": "mergeDuplicatePets",
+        "tags": ["pets"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PetMergeRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Duplicate merged into the canonical record",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PetMergeResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid merge request",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "Pet profile not found",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -100,6 +491,229 @@
             "type": "string",
             "description": "Security warning reminding the user to store the exported keystore file securely"
           }
+        }
+      },
+      "PetProfile": {
+        "type": "object",
+        "required": ["id", "name", "breed", "dateOfBirth", "status"],
+        "properties": {
+          "id": { "type": "string" },
+          "householdId": { "type": "string" },
+          "name": { "type": "string" },
+          "breed": { "type": "string" },
+          "dateOfBirth": { "type": "string", "format": "date" },
+          "status": {
+            "type": "string",
+            "enum": ["active", "merged"],
+            "description": "Merged duplicates are retained for audit rather than hard-deleted"
+          },
+          "mergedIntoPetId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Canonical pet id this record was merged into, if status is merged"
+          },
+          "medicalHistory": {
+            "type": "array",
+            "items": { "type": "object", "additionalProperties": true }
+          }
+        }
+      },
+      "DuplicatePetPair": {
+        "type": "object",
+        "required": ["canonical", "duplicate", "matchReason"],
+        "properties": {
+          "canonical": { "$ref": "#/components/schemas/PetProfile" },
+          "duplicate": { "$ref": "#/components/schemas/PetProfile" },
+          "matchReason": {
+            "type": "string",
+            "description": "Why the pair was flagged, e.g. matching name, breed, and date of birth within the same household"
+          }
+        }
+      },
+      "PetMergeRequest": {
+        "type": "object",
+        "required": ["canonicalPetId", "duplicatePetId"],
+        "properties": {
+          "canonicalPetId": {
+            "type": "string",
+            "description": "Pet profile that will be retained as the canonical record"
+          },
+          "duplicatePetId": {
+            "type": "string",
+            "description": "Pet profile to merge into the canonical record and mark as merged"
+          }
+        }
+      },
+      "PetMergeResponse": {
+        "type": "object",
+        "required": ["canonical", "mergedDuplicate"],
+        "properties": {
+          "canonical": { "$ref": "#/components/schemas/PetProfile" },
+          "mergedDuplicate": { "$ref": "#/components/schemas/PetProfile" }
+        }
+      },
+      "MedicationDoseStatus": {
+        "type": "string",
+        "enum": ["given", "skipped", "due", "overdue"],
+        "description": "Status of a scheduled medication dose"
+      },
+      "MedicationDose": {
+        "type": "object",
+        "required": ["id", "medicationId", "date", "status"],
+        "properties": {
+          "id": { "type": "string" },
+          "medicationId": { "type": "string" },
+          "medicationName": { "type": "string" },
+          "date": { "type": "string", "format": "date" },
+          "status": { "$ref": "#/components/schemas/MedicationDoseStatus" },
+          "administeredAt": { "type": "string", "format": "date-time" },
+          "notes": { "type": "string" }
+        }
+      },
+      "MedicationAdministrationCalendar": {
+        "type": "object",
+        "required": ["month", "medications", "doses"],
+        "properties": {
+          "month": { "type": "string", "description": "Month rendered in YYYY-MM format" },
+          "medications": {
+            "type": "array",
+            "description": "Active medications available for filtering",
+            "items": {
+              "type": "object",
+              "required": ["id", "name"],
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" }
+              }
+            }
+          },
+          "doses": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/MedicationDose" }
+          }
+        }
+      },
+      "MedicationDoseLogRequest": {
+        "type": "object",
+        "required": ["medicationId", "date", "status"],
+        "properties": {
+          "medicationId": { "type": "string" },
+          "date": { "type": "string", "format": "date" },
+          "status": { "$ref": "#/components/schemas/MedicationDoseStatus" },
+          "notes": { "type": "string" }
+        }
+      },
+      "PetSharingRoleRequest": {
+        "type": "object",
+        "required": ["role"],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": ["Viewer", "Editor", "Admin"],
+            "description": "Role assigned to the shared household member for this pet"
+          },
+          "permissions": {
+            "type": "object",
+            "description": "Optional granular permission overrides for the role",
+            "properties": {
+              "viewOnly": { "type": "boolean" },
+              "editMedical": { "type": "boolean" },
+              "editAppointments": { "type": "boolean" },
+              "manageWallet": { "type": "boolean" }
+            }
+          }
+        }
+      },
+      "PetSharingRoleResponse": {
+        "type": "object",
+        "required": ["petId", "userId", "role", "auditLogId"],
+        "properties": {
+          "petId": { "type": "string" },
+          "userId": { "type": "string" },
+          "role": {
+            "type": "string",
+            "enum": ["Viewer", "Editor", "Admin"]
+          },
+          "permissions": {
+            "type": "object",
+            "properties": {
+              "viewOnly": { "type": "boolean" },
+              "editMedical": { "type": "boolean" },
+              "editAppointments": { "type": "boolean" },
+              "manageWallet": { "type": "boolean" }
+            }
+          },
+          "auditLogId": {
+            "type": "string",
+            "description": "Identifier of the audit log entry created for this role change"
+          }
+        }
+      },
+      "DataQualityItem": {
+        "type": "object",
+        "required": ["recordId", "recordType", "missingFields", "editUrl"],
+        "properties": {
+          "recordId": {
+            "type": "string",
+            "description": "Identifier of the incomplete medical record"
+          },
+          "recordType": {
+            "type": "string",
+            "description": "Type of medical record (e.g. vaccination, lab_result)"
+          },
+          "missingFields": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Names of the required fields that are missing from the record"
+          },
+          "editUrl": {
+            "type": "string",
+            "description": "Link to the edit form for completing the record"
+          },
+          "dismissed": {
+            "type": "boolean",
+            "description": "Whether the record has been dismissed from the queue"
+          },
+          "dismissReason": {
+            "type": "string",
+            "description": "Reason recorded when the record was dismissed"
+          }
+        }
+      },
+      "DataQualityQueueResponse": {
+        "type": "object",
+        "required": ["items", "count"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/DataQualityItem" }
+          },
+          "count": {
+            "type": "integer",
+            "description": "Number of incomplete records in the queue, used for the vet dashboard badge"
+          }
+        }
+      },
+      "DataQualityDismissRequest": {
+        "type": "object",
+        "required": ["reason"],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Reason for dismissing the record from the data-quality queue"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["message"],
+        "properties": {
+          "message": { "type": "string" }
+        }
+      }
+    }
+  }
+}
         }
       },
       "Error": {

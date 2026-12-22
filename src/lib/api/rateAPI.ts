@@ -1,6 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 import { getApiBaseUrl } from './apiBaseUrl';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 
 export interface ExchangeRate {
   asset: string;
@@ -52,6 +53,7 @@ class RateAPI {
     });
 
     attachCorrelationInterceptor(this.api);
+    attachAuthRefreshInterceptor(this.api);
 
     this.api.interceptors.request.use((config) => {
       const token = localStorage.getItem('authToken');

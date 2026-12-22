@@ -10,6 +10,7 @@ import {
   TouchTextarea,
   TouchButton,
 } from '@/components/TouchUI';
+import { useAllergyConflicts, type AllergyConflict } from '@/hooks/useAllergyConflicts';
 import { useAnnouncement } from '@/hooks/useAnnouncement';
 import { useHaptic } from '@/hooks/useHaptic';
 import {
@@ -17,11 +18,13 @@ import {
   normalizeAppointmentBookingError,
   type UpcomingAppointmentView,
 } from '@/lib/api/appointmentsAPI';
+import { clinicsAPI } from '@/lib/api/clinicsAPI';
 import {
   validateNotFuture,
   validateDateOrdering,
 } from '@/lib/validation/dateValidation';
 import type { AppointmentType } from '@/types/appointments';
+import type { ClinicService } from '@/types/clinic';
 
 interface BookingModalProps {
   onClose: () => void;
@@ -33,7 +36,11 @@ interface BookingModalProps {
   initialAppointmentType?: AppointmentType;
   /** Phone number from the user's profile, used to pre-fill SMS reminders. */
   initialPhoneNumber?: string;
+  /** Known allergens keyed by pet ID, checked against the clinic's treatments. */
+  petAllergies?: Record<string, string[]>;
 }
+
+const NO_PET_ALLERGIES: Record<string, string[]> = {};
 
 const APPOINTMENT_TYPES: { value: AppointmentType; label: string; color: string }[] = [
   { value: 'Checkup', label: 'Checkup', color: 'bg-green-100 text-green-700 border-green-200' },
@@ -80,6 +87,7 @@ export default function BookingModal({
   initialClinicName,
   initialAppointmentType,
   initialPhoneNumber,
+  petAllergies = NO_PET_ALLERGIES,
 }: BookingModalProps) {
   const { trigger } = useHaptic();
   const { announce } = useAnnouncement();
@@ -101,6 +109,12 @@ export default function BookingModal({
   const [petConflict, setPetConflict] = useState<UpcomingAppointmentView | null>(null);
   const [overrideConflict, setOverrideConflict] = useState(false);
   const [upcomingAppointments, setUpcomingAppointments] = useState<UpcomingAppointmentView[]>([]);
+  const [recurrence, setRecurrence] = useState<'none' | AppointmentRecurrence>('none');
+  const [occurrences, setOccurrences] = useState(4);
+  const [availabilityByPet, setAvailabilityByPet] = useState<Record<string, boolean>>({});
+  const [isCheckingAvailability, setIsCheckingAvailability] = useState(false);
+  const [clinicServices, setClinicServices] = useState<ClinicService[]>([]);
+  const [allergyAcknowledged, setAllergyAcknowledged] = useState(false);
 
   // Keep the phone number in sync if the profile value arrives after mount.
   useEffect(() => {
@@ -108,6 +122,49 @@ export default function BookingModal({
       setPhoneNumber(initialPhoneNumber);
     }
   }, [initialPhoneNumber, phoneNumber]);
+
+  // Load the clinic's treatments so they can be checked against pet allergies
+  useEffect(() => {
+    if (!initialClinicId) {
+      setClinicServices([]);
+      return;
+    }
+    let cancelled = false;
+    clinicsAPI
+      .getClinicById(initialClinicId)
+      .then((clinic) => {
+        if (!cancelled) setClinicServices(clinic.services);
+      })
+      .catch(() => {
+        if (!cancelled) setClinicServices([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialClinicId]);
+
+  const allergyConflicts = useAllergyConflicts(
+    petAllergies,
+    formData.petIds,
+    clinicServices,
+  );
+
+  // A new allergy warning must be acknowledged again, even if an earlier one was accepted
+  const allergyConflictKey = allergyConflicts
+    .map((c) => `${c.petId}:${c.allergen}:${c.treatment}`)
+    .join('|');
+  useEffect(() => {
+    setAllergyAcknowledged(false);
+  }, [allergyConflictKey]);
+
+  const recurringDates = React.useMemo(() => {
+    if (recurrence === 'none' || !formData.date) return [];
+    try {
+      return getRecurringAppointmentDates(formData.date, recurrence, occurrences);
+    } catch {
+      return [];
+    }
+  }, [formData.date, recurrence, occurrences]);
 
   const dynamicTimeOptions = React.useMemo(() => {
     const options = [...TIME_OPTIONS];
@@ -141,7 +198,7 @@ export default function BookingModal({
     Object.assign(next, orderingErrors);
     setErrors(next);
     return Object.keys(next).length === 0;
-  }, [formData, initialClinicId, smsOptIn, phoneNumber]);
+  }, [formData, initialClinicId, phoneNumber, smsOptIn]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -151,6 +208,10 @@ export default function BookingModal({
       return;
     }
     if (petConflict && !overrideConflict) {
+      trigger('error');
+      return;
+    }
+    if (allergyConflicts.length > 0 && !allergyAcknowledged) {
       trigger('error');
       return;
     }
@@ -228,8 +289,8 @@ export default function BookingModal({
       const apptEnd = new Date(apptStart.getTime() + (entry.appointment.duration ?? 30) * 60 * 1000);
       return selectedStart < apptEnd && selectedEnd > apptStart;
     });
-    setPetConflict(conflict ?? null);
-  }, [formData.petId, formData.date, formData.time, upcomingAppointments]);
+    setPetConflicts(conflicts);
+  }, [formData.petIds, formData.date, formData.time, upcomingAppointments]);
 
   const handleDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
@@ -270,27 +331,19 @@ export default function BookingModal({
       titleId="booking-modal-title"
       className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
     >
-      <div className="mb-4 flex items-center justify-between">
-        <h2 id="booking-modal-title" className="text-lg font-semibold text-gray-900">
-          Book Appointment{initialClinicName ? ` — ${initialClinicName}` : ''}
-        </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close booking modal"
-          className="rounded p-1.5 text-gray-600 hover:bg-gray-100"
-        >
-          <X className="h-5 w-5" aria-hidden="true" />
-        </button>
-      </div>
-
-      {bookingConfirmation && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="mb-4 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800"
-        >
-          {bookingConfirmation}
+      <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 id="booking-modal-title" className="text-lg font-semibold text-gray-900">
+            Book Appointment{initialClinicName ? ` — ${initialClinicName}` : ''}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded p-1 text-gray-500 hover:bg-gray-100"
+            aria-label="Close booking modal"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
       )}
 
@@ -356,13 +409,20 @@ export default function BookingModal({
           options={APPOINTMENT_TYPES}
         />
 
-        <TouchDatePicker
-          id="booking-date"
-          label="Date"
-          value={formData.date}
-          onChange={handleDateChange}
-          error={errors.date}
-        />
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label htmlFor="booking-pet" className="mb-1 block text-sm font-medium text-gray-700">
+              Pet
+            </label>
+            <TouchSelect
+              id="booking-pet"
+              value={formData.petIds[0] ?? ''}
+              onChange={(value) => setFormData((prev) => ({ ...prev, petIds: value ? [value] : [] }))}
+              options={PET_OPTIONS}
+              aria-invalid={Boolean(errors.petIds)}
+            />
+            {errors.petIds && <p className="mt-1 text-sm text-red-600">{errors.petIds}</p>}
+          </div>
 
         <TouchSelect
           id="booking-time"
@@ -420,11 +480,53 @@ export default function BookingModal({
               Send me SMS reminders about this appointment
             </label>
           </div>
-          {smsOptIn && (
-            <div className="mt-3">
-              <label htmlFor="sms-phone-number" className="block text-sm font-medium text-gray-700">
-                Phone number
-              </label>
+
+          {petConflicts.length > 0 && !overrideConflict && (
+            <div className="rounded-lg border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800">
+              <p>
+                This pet already has an appointment around this time. Do you want to book anyway?
+              </p>
+              <button
+                type="button"
+                onClick={() => setOverrideConflict(true)}
+                className="mt-2 rounded bg-yellow-600 px-3 py-1 text-white hover:bg-yellow-700"
+              >
+                Book anyway
+              </button>
+            </div>
+          )}
+
+          {allergyConflicts.length > 0 && (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+            >
+              <p className="font-medium">Possible allergy conflict</p>
+              <ul className="mt-1 list-disc space-y-1 pl-5">
+                {allergyConflicts.map((conflict: AllergyConflict) => (
+                  <li key={`${conflict.petId}-${conflict.allergen}-${conflict.treatment}`}>
+                    {conflict.treatment} may contain {conflict.allergen}, a known allergen for{' '}
+                    {PET_OPTIONS.find((pet) => pet.value === conflict.petId)?.label ?? 'this pet'}.
+                  </li>
+                ))}
+              </ul>
+              {allergyAcknowledged ? (
+                <p className="mt-2 text-xs text-red-700">Acknowledged. You can proceed with booking.</p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAllergyAcknowledged(true)}
+                  className="mt-2 rounded bg-red-600 px-3 py-1 text-white hover:bg-red-700"
+                >
+                  I understand, proceed anyway
+                </button>
+              )}
+            </div>
+          )}
+
+          <fieldset className="rounded-lg border border-gray-200 p-3">
+            <legend className="text-sm font-medium text-gray-900">SMS Reminders</legend>
+            <div className="mt-2 flex items-start gap-2">
               <input
                 id="sms-phone-number"
                 type="tel"
@@ -442,18 +544,44 @@ export default function BookingModal({
                 </p>
               )}
             </div>
-          )}
-        </fieldset>
+            {smsOptIn && (
+              <div className="mt-3">
+                <label htmlFor="sms-phone-number" className="block text-sm font-medium text-gray-700">
+                  Phone number
+                </label>
+                <input
+                  id="sms-phone-number"
+                  type="tel"
+                  autoComplete="tel"
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  aria-invalid={Boolean(errors.phoneNumber)}
+                  aria-describedby={errors.phoneNumber ? 'sms-phone-number-error' : undefined}
+                  placeholder="+1 555 123 4567"
+                  className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+                {errors.phoneNumber && (
+                  <p id="sms-phone-number-error" role="alert" className="mt-1 text-xs text-red-600">
+                    {errors.phoneNumber}
+                  </p>
+                )}
+              </div>
+            )}
+          </fieldset>
 
-        <div className="flex justify-end gap-2 pt-2">
-          <TouchButton type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </TouchButton>
-          <TouchButton type="submit" disabled={isSubmitting}>
-            {isSubmitting ? 'Booking…' : 'Confirm booking'}
-          </TouchButton>
-        </div>
-      </form>
-    </Dialog>
+          <div className="flex justify-end gap-2 pt-2">
+            <TouchButton type="button" variant="secondary" onClick={onClose}>
+              Cancel
+            </TouchButton>
+            <TouchButton
+              type="submit"
+              disabled={isSubmitting || isCheckingAvailability}
+            >
+              {isSubmitting ? 'Booking…' : 'Book Appointment'}
+            </TouchButton>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }

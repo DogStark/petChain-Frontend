@@ -12,6 +12,7 @@
 import axios, { AxiosInstance } from 'axios';
 import { getApiBaseUrl } from './apiBaseUrl';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 import type {
   RecurringPaymentIntent,
   RecurringPaymentCancellationResponse,
@@ -47,6 +48,7 @@ class RecurringPaymentManagementAPI {
     });
 
     attachCorrelationInterceptor(this.api);
+    attachAuthRefreshInterceptor(this.api);
   }
 
   /**

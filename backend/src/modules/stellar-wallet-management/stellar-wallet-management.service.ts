@@ -457,6 +457,99 @@ export class StellarWalletManagementService {
     return { success: true };
   }
 
+  /**
+   * Stellar AccountMerge: transfer all assets from the source account to the
+   * destination account, close the source account on-chain, remove it from the
+   * user's wallet list and log the merge in the audit trail (Issue #1567).
+   */
+  async mergeAccounts(
+    userId: string,
+    sourceAccount: string,
+    destinationAccount: string,
+  ): Promise<{ successful: boolean; hash: string; ledger: number }> {
+    if (sourceAccount === destinationAccount) {
+      throw new BadRequestException(
+        'Source and destination accounts must be different',
+      );
+    }
+
+    // Verify both accounts are owned by the requesting user.
+    const sourceWallet = await this.walletRepository.findOne({
+      where: { userId, publicKey: sourceAccount },
+    });
+    if (!sourceWallet) {
+      throw new NotFoundException(
+        'Source account not found in your wallet list',
+      );
+    }
+    const destinationWallet = await this.walletRepository.findOne({
+      where: { userId, publicKey: destinationAccount },
+    });
+    if (!destinationWallet) {
+      throw new NotFoundException(
+        'Destination account not found in your wallet list',
+      );
+    }
+
+    const net = sourceWallet.network;
+    const netConfig = this.stellarCfg.networks[net];
+    const server = this.getServer(net);
+
+    let sourceAccountRow;
+    try {
+      sourceAccountRow = await server.loadAccount(sourceAccount);
+    } catch {
+      throw new BadRequestException(
+        'Source account not found on the network or already merged',
+      );
+    }
+
+    const fee = await server.fetchBaseFee().catch(() => BASE_FEE);
+    const tx = new TransactionBuilder(sourceAccountRow, {
+      fee: fee.toString(),
+      networkPassphrase: netConfig.networkPassphrase,
+    })
+      .addOperation(Operation.mergeAccount({ destination: destinationAccount }))
+      .setTimeout(300)
+      .build();
+
+    // Only the source account may authorize its own merge.
+    const masterKey = this.getMasterKey();
+    const secretKey = AesEncryption.decrypt(
+      sourceWallet.encryptedSecretKey,
+      sourceWallet.encryptionIv,
+      sourceWallet.encryptionAuthTag,
+      masterKey,
+    );
+    tx.sign(Keypair.fromSecret(secretKey));
+
+    try {
+      const result = await server.submitTransaction(tx);
+
+      // Remove the closed account from the user's wallet list.
+      await this.walletRepository.delete({ id: sourceWallet.id, userId });
+
+      // Log the merge in the audit trail and transaction history.
+      await this.recordAudit(destinationWallet, userId, 'MERGE_ACCOUNT', {
+        network: net,
+        hash: result.hash,
+        ledger: result.ledger,
+        mergedAccount: sourceAccount,
+        destinationAccount,
+      });
+
+      return {
+        successful: result.successful,
+        hash: result.hash,
+        ledger: result.ledger,
+      };
+    } catch (error: any) {
+      throw new BadRequestException(
+        `Account merge failed: ${error?.message || 'Unknown error'}`,
+      );
+    }
+  }
+
   private async recordAudit(
     wallet: StellarWallet,
     userId: string,

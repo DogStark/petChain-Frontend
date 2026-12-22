@@ -75,3 +75,46 @@ export function useTheme() {
   if (!ctx) throw new Error('useTheme must be used within ThemeProvider');
   return ctx;
 }
+
+/** Recharts-ready colours for chart chrome (grid, axes, tooltips). Series colours stay fixed. */
+export interface ChartThemeColors {
+  grid: string;
+  axis: string;
+  tooltipBackground: string;
+  tooltipText: string;
+  tooltipShadow: string;
+  cursor: string;
+}
+
+export const CHART_THEME_COLORS: Record<Theme, ChartThemeColors> = {
+  light: {
+    grid: '#f0f0f0',
+    axis: '#9ca3af',
+    tooltipBackground: '#ffffff',
+    tooltipText: '#111827',
+    tooltipShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
+    cursor: 'rgba(0, 0, 0, 0.05)',
+  },
+  dark: {
+    grid: '#334155',
+    axis: '#94a3b8',
+    tooltipBackground: '#1e293b',
+    tooltipText: '#f1f5f9',
+    tooltipShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.5)',
+    cursor: 'rgba(255, 255, 255, 0.06)',
+  },
+  'high-contrast': {
+    grid: '#444444',
+    axis: '#ffffff',
+    tooltipBackground: '#000000',
+    tooltipText: '#ffffff',
+    tooltipShadow: 'none',
+    cursor: 'rgba(255, 255, 255, 0.15)',
+  },
+};
+
+/** Returns theme-aware chart colours. Falls back to light outside a ThemeProvider. */
+export function useChartTheme(): ChartThemeColors {
+  const ctx = useContext(ThemeContext);
+  return CHART_THEME_COLORS[ctx?.theme ?? 'light'];
+}
