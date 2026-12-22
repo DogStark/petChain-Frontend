@@ -8,14 +8,17 @@ import { AppointmentsService } from './appointments.service';
 import { VetClinicsController } from './vet-clinics.controller';
 import { AppointmentsController } from './appointments.controller';
 import { AppointmentWaitlistModule } from '../appointment-waitlist/appointment-waitlist.module';
+import { AppointmentTypeDuration, SlotBlock, VetSlotTemplate } from './slots/slot.entities';
+import { SlotManagementService } from './slots/slot-management.service';
+import { SlotManagementController } from './slots/slot-management.controller';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([VetClinic, Appointment, ClinicSchedule]),
+    TypeOrmModule.forFeature([VetClinic, Appointment, ClinicSchedule, VetSlotTemplate, SlotBlock, AppointmentTypeDuration]),
     forwardRef(() => AppointmentWaitlistModule),
   ],
-  controllers: [VetClinicsController, AppointmentsController],
-  providers: [VetClinicsService, AppointmentsService],
-  exports: [VetClinicsService, AppointmentsService],
+  controllers: [VetClinicsController, AppointmentsController, SlotManagementController],
+  providers: [VetClinicsService, AppointmentsService, SlotManagementService],
+  exports: [VetClinicsService, AppointmentsService, SlotManagementService],
 })
 export class VetClinicsModule {}

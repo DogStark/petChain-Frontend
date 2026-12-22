@@ -12,6 +12,7 @@ import {
   BadRequestException,
   UseGuards,
 } from '@nestjs/common';
+import { PaginationQueryDto } from '../../common/pagination/pagination';
 import { StreamableFile } from '@nestjs/common/file-stream';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { MedicalRecordsService } from './medical-records.service';
@@ -77,8 +78,11 @@ export class MedicalRecordsController {
     @Query('recordType') recordType?: RecordType,
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
+    @Query() pagination: PaginationQueryDto = {},
   ) {
-    return this.medicalRecordsService.findAll(
+    // Paginated envelope (#1653) — breaking: previously a bare array.
+    return this.medicalRecordsService.findPaginated(
+      pagination,
       petId,
       recordType,
       startDate,

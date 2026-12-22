@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Optional,
 } from '@nestjs/common';
+import { normalizePagination, Paginated, PaginationQueryDto, toPaginated } from '../../common/pagination/pagination';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, ILike, FindOptionsWhere } from 'typeorm';
 import * as QRCode from 'qrcode';
@@ -71,6 +72,36 @@ export class MedicalRecordsService {
     this.hashAnchoringService?.queueAnchor(savedRecord.id).catch(() => null);
 
     return this.findOne(savedRecord.id);
+  }
+
+  /** Paginated list (#1653): ?page=&limit= or ?after=, default 20, max 100. */
+  async findPaginated(
+    query: PaginationQueryDto,
+    petId?: string,
+    recordType?: RecordType,
+    startDate?: string,
+    endDate?: string,
+  ): Promise<Paginated<MedicalRecord>> {
+    const window = normalizePagination(query);
+    const qb = this.medicalRecordRepository
+      .createQueryBuilder('record')
+      .leftJoinAndSelect('record.pet', 'pet')
+      .leftJoinAndSelect('record.vet', 'vet')
+      .leftJoinAndSelect('record.verifiedByVet', 'verifiedByVet')
+      .orderBy('record.visitDate', 'DESC')
+      .addOrderBy('record.id', 'ASC');
+
+    if (petId) qb.andWhere('record.petId = :petId', { petId });
+    if (recordType) qb.andWhere('record.recordType = :recordType', { recordType });
+    if (startDate && endDate) {
+      qb.andWhere('record.visitDate BETWEEN :startDate AND :endDate', {
+        startDate: new Date(startDate),
+        endDate: new Date(endDate),
+      });
+    }
+
+    const [data, total] = await qb.skip(window.skip).take(window.limit).getManyAndCount();
+    return toPaginated(data, total, window);
   }
 
   async findAll(

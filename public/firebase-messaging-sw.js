@@ -60,3 +60,32 @@ if (!configIsValid(firebaseConfig)) {
     self.registration.showNotification(title, options);
   });
 }
+
+// ── Notification click → deep link (#1654) ────────────────────────────────────
+// Opens the page the notification refers to (data.url, a same-site path set by
+// the backend), focusing an existing PetChain tab when one is open.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data = event.notification.data || {};
+  const raw = (data.FCM_MSG && data.FCM_MSG.data && data.FCM_MSG.data.url) || data.url || data.actionUrl || '/notifications';
+  let target;
+  try {
+    target = new URL(raw, self.location.origin);
+    if (target.origin !== self.location.origin) target = new URL('/notifications', self.location.origin);
+  } catch (e) {
+    target = new URL('/notifications', self.location.origin);
+  }
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if (new URL(client.url).origin === self.location.origin && 'focus' in client) {
+          if ('navigate' in client) client.navigate(target.href);
+          return client.focus();
+        }
+      }
+      return self.clients.openWindow(target.href);
+    }),
+  );
+});
+

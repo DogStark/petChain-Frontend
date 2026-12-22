@@ -13,6 +13,7 @@ describe('MedicalRecordsController', () => {
   const mockService = {
     create: jest.fn(),
     findAll: jest.fn(),
+    findPaginated: jest.fn(),
     findOne: jest.fn(),
     update: jest.fn(),
     remove: jest.fn(),
@@ -96,14 +97,15 @@ describe('MedicalRecordsController', () => {
   });
 
   describe('findAll', () => {
-    it('should return all records', async () => {
-      const records = [{ id: 'rec-1' }, { id: 'rec-2' }];
-      mockService.findAll.mockResolvedValue(records);
+    it('returns a paginated envelope with defaults', async () => {
+      const page = { data: [{ id: 'rec-1' }, { id: 'rec-2' }], total: 2, page: 1, limit: 20, hasNextPage: false };
+      mockService.findPaginated.mockResolvedValue(page);
 
       const result = await controller.findAll();
 
-      expect(result).toHaveLength(2);
-      expect(mockService.findAll).toHaveBeenCalledWith(
+      expect(result).toEqual(page);
+      expect(mockService.findPaginated).toHaveBeenCalledWith(
+        {},
         undefined,
         undefined,
         undefined,
@@ -111,17 +113,19 @@ describe('MedicalRecordsController', () => {
       );
     });
 
-    it('should pass query filters to service', async () => {
-      mockService.findAll.mockResolvedValue([]);
+    it('should pass query filters and pagination to service', async () => {
+      mockService.findPaginated.mockResolvedValue({ data: [], total: 0, page: 2, limit: 50, hasNextPage: false });
 
       await controller.findAll(
         'pet-1',
         RecordType.SURGERY,
         '2026-01-01',
         '2026-12-31',
+        { page: 2, limit: 50 },
       );
 
-      expect(mockService.findAll).toHaveBeenCalledWith(
+      expect(mockService.findPaginated).toHaveBeenCalledWith(
+        { page: 2, limit: 50 },
         'pet-1',
         RecordType.SURGERY,
         '2026-01-01',

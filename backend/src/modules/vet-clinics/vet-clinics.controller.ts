@@ -11,7 +11,10 @@ import {
   Post,
   Query,
   UseGuards,
+  Optional,
 } from '@nestjs/common';
+import { SlotManagementService } from './slots/slot-management.service';
+import { AppointmentType } from './entities/appointment.entity';
 import { VetClinicsService } from './vet-clinics.service';
 import { AppointmentsService } from './appointments.service';
 import { CreateVetClinicDto } from './dto/create-vet-clinic.dto';
@@ -28,6 +31,7 @@ export class VetClinicsController {
   constructor(
     private readonly vetClinicsService: VetClinicsService,
     private readonly appointmentsService: AppointmentsService,
+    @Optional() private readonly slotManagement?: SlotManagementService,
   ) {}
 
   /**
@@ -93,9 +97,16 @@ export class VetClinicsController {
   async getAvailability(
     @Param('id') clinicId: string,
     @Query('date') date: string,
+    @Query('type') type?: AppointmentType,
   ): Promise<string[]> {
     if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       throw new BadRequestException('date query param must be YYYY-MM-DD');
+    }
+    // Clinics that manage per-vet slot templates (#1655) get availability from
+    // them, so template, block and duration changes update the calendar at once.
+    if (this.slotManagement && (await this.slotManagement.hasTemplates(clinicId))) {
+      const slots = await this.slotManagement.getAvailableSlots(clinicId, date, type);
+      return [...new Set(slots.map((s) => s.start))];
     }
     const booked = await this.appointmentsService.getBookedTimesForClinicOnDate(clinicId, date);
     return this.vetClinicsService.getAvailableSlots(clinicId, date, booked);

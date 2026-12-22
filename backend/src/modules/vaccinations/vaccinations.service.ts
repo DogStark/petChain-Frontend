@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { normalizePagination, Paginated, PaginationQueryDto, toPaginated } from '../../common/pagination/pagination';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Vaccination } from './entities/vaccination.entity';
@@ -77,6 +78,22 @@ export class VaccinationsService {
   /**
    * Get all vaccinations
    */
+  /** Paginated list (#1653): default 20, max 100. */
+  async findPaginated(query: PaginationQueryDto): Promise<Paginated<Vaccination>> {
+    const window = normalizePagination(query);
+    const [data, total] = await this.vaccinationRepository
+      .createQueryBuilder('vaccination')
+      .leftJoinAndSelect('vaccination.pet', 'pet')
+      .leftJoinAndSelect('vaccination.vet', 'vet')
+      .leftJoinAndSelect('vaccination.vetClinic', 'vetClinic')
+      .orderBy('vaccination.administeredDate', 'DESC')
+      .addOrderBy('vaccination.id', 'ASC')
+      .skip(window.skip)
+      .take(window.limit)
+      .getManyAndCount();
+    return toPaginated(data, total, window);
+  }
+
   async findAll(): Promise<Vaccination[]> {
     // Optimized: Use QueryBuilder with explicit joins
     return await this.vaccinationRepository
