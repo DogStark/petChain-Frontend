@@ -26,11 +26,12 @@ export interface PaginatedPetsResult {
   limit: number;
   total: number;
   totalPages: number;
+  hasNextPage: boolean;
 }
 
 @Injectable()
 export class PetsService {
-  private readonly defaultLimit = 10;
+  private readonly defaultLimit = 20;
   private readonly maxLimit = 100;
 
   constructor(
@@ -120,6 +121,7 @@ export class PetsService {
       limit,
       total,
       totalPages: Math.ceil(total / limit) || 1,
+      hasNextPage: page * limit < total,
     };
   }
 
@@ -158,6 +160,7 @@ export class PetsService {
       limit,
       total,
       totalPages: Math.ceil(total / limit) || 1,
+      hasNextPage: page * limit < total,
     };
   }
 

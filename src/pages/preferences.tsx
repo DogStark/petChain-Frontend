@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import { NotificationPreferences } from '../components/Settings/NotificationPreferences';
+import PushCategorySettings from '../components/Settings/PushCategorySettings';
 import { PrivacySettings } from '../components/Settings/PrivacySettings';
 import DataModeSettings from '../components/Settings/DataModeSettings';
 import { UnitPreferences } from '../components/Settings/UnitPreferences';
@@ -246,6 +247,7 @@ export default function PreferencesPage() {
               onDirtyChange={setNotificationDirty}
               isLoading={isLoading}
             />
+            <PushCategorySettings userId={profile.id} />
           </div>
         )}
 

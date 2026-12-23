@@ -83,6 +83,16 @@ export interface NotificationSettingsDto {
   medicalRecord?: boolean;
   system?: boolean;
   emailLocale?: NotificationLocale;
+  pushAppointmentReminders?: boolean;
+  pushSecurityAlerts?: boolean;
+  pushLostPetAlerts?: boolean;
+}
+
+/** Browser push categories the user can toggle individually (#1654). */
+export interface PushCategorySettings {
+  pushAppointmentReminders: boolean;
+  pushSecurityAlerts: boolean;
+  pushLostPetAlerts: boolean;
 }
 
 const CATEGORY_TO_SETTINGS_FIELD: Record<
@@ -153,7 +163,7 @@ class NotificationsAPI {
   async getNotifications(
     userId: string,
     query: NotificationQuery = {}
-  ): Promise<{ data: Notification[]; total: number; unreadCount: number }> {
+  ): Promise<{ data: Notification[]; total: number; unreadCount: number; page?: number; limit?: number; hasNextPage?: boolean }> {
     const response = await this.api.get(`/${userId}`, { params: query });
     return response.data;
   }
@@ -192,6 +202,19 @@ class NotificationsAPI {
       categories: settingsDtoToCategories(response.data, fallback.categories),
       emailLocale: response.data.emailLocale ?? fallback.emailLocale,
     };
+  }
+
+  async getPushCategorySettings(userId: string): Promise<PushCategorySettings> {
+    const { data } = await this.api.get<NotificationSettingsDto>(`/${userId}/settings`);
+    return {
+      pushAppointmentReminders: data.pushAppointmentReminders !== false,
+      pushSecurityAlerts: data.pushSecurityAlerts !== false,
+      pushLostPetAlerts: data.pushLostPetAlerts !== false,
+    };
+  }
+
+  async updatePushCategorySettings(userId: string, settings: Partial<PushCategorySettings>): Promise<void> {
+    await this.api.patch(`/${userId}/settings`, settings);
   }
 
   async updatePreferences(userId: string, preferences: NotificationPreferences): Promise<void> {

@@ -11,6 +11,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { Paginated, PaginationQueryDto } from '../../common/pagination/pagination';
 import { VaccinationsService } from './vaccinations.service';
 import { CreateVaccinationDto } from './dto/create-vaccination.dto';
 import { UpdateVaccinationDto } from './dto/update-vaccination.dto';
@@ -41,8 +42,9 @@ export class VaccinationsController {
    * GET /vaccinations
    */
   @Get()
-  async findAll(): Promise<Vaccination[]> {
-    return await this.vaccinationsService.findAll();
+  async findAll(@Query() pagination: PaginationQueryDto = {}): Promise<Paginated<Vaccination>> {
+    // Paginated envelope (#1653) — breaking: previously a bare array.
+    return await this.vaccinationsService.findPaginated(pagination);
   }
 
   /**

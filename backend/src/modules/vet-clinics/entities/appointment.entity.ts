@@ -24,6 +24,7 @@ export enum AppointmentType {
   CHECKUP = 'CHECKUP',
   EMERGENCY = 'EMERGENCY',
   GROOMING = 'GROOMING',
+  SURGERY_CONSULT = 'SURGERY_CONSULT',
   OTHER = 'OTHER',
 }
 

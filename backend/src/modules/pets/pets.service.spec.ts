@@ -89,7 +89,7 @@ describe('PetsService', () => {
     expect(result).toEqual(created);
   });
 
-  it('defaults pagination to 10 per page', async () => {
+  it('defaults pagination to 20 per page (#1653)', async () => {
     const qb = {
       leftJoinAndSelect: jest.fn().mockReturnThis(),
       where: jest.fn().mockReturnThis(),
@@ -103,9 +103,10 @@ describe('PetsService', () => {
 
     const result = await service.findAllForOwner('owner-1', {} as any);
 
-    expect(qb.take).toHaveBeenCalledWith(10);
-    expect(result.limit).toBe(10);
+    expect(qb.take).toHaveBeenCalledWith(20);
+    expect(result.limit).toBe(20);
     expect(result.page).toBe(1);
+    expect(result.hasNextPage).toBe(false);
   });
 
   it('supports soft delete and restore', async () => {

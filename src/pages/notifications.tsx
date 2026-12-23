@@ -112,6 +112,8 @@ export default function NotificationsPage() {
     markAllRead,
     isLoading,
     isConnected,
+    hasNextPage,
+    loadMoreNotifications,
   } = useNotifications();
 
   const [tab, setTab] = useState<'notifications' | 'preferences'>('notifications');
@@ -226,6 +228,16 @@ export default function NotificationsPage() {
                   {filteredNotifications.map((n) => (
                     <NotifCard key={n.id} n={n} onRead={markRead} />
                   ))}
+                  {hasNextPage && (
+                    <button
+                      type="button"
+                      onClick={() => loadMoreNotifications()}
+                      disabled={isLoading}
+                      className="mt-2 w-full rounded-lg border border-gray-200 bg-white py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+                    >
+                      {isLoading ? 'Loading…' : 'Load more'}
+                    </button>
+                  )}
                 </div>
               )}
             </>

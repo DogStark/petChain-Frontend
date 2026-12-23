@@ -36,6 +36,9 @@ interface NotificationState {
   activeFilter: NotificationCategory | 'ALL';
   isLoading: boolean;
   error: string | null;
+  /** Last page fetched from the paginated API, and whether more exist (#1653). */
+  page: number;
+  hasNextPage: boolean;
 }
 
 type Action =
@@ -52,7 +55,9 @@ type Action =
   | { type: 'TOGGLE_CENTER' }
   | { type: 'SET_FILTER'; filter: NotificationCategory | 'ALL' }
   | { type: 'SET_LOADING'; value: boolean }
-  | { type: 'SET_ERROR'; message: string | null };
+  | { type: 'SET_ERROR'; message: string | null }
+  | { type: 'SET_PAGE'; page: number; hasNextPage: boolean }
+  | { type: 'APPEND_NOTIFICATIONS'; payload: AppNotification[] };
 
 function reducer(state: NotificationState, action: Action): NotificationState {
   switch (action.type) {
@@ -109,6 +114,12 @@ function reducer(state: NotificationState, action: Action): NotificationState {
       return { ...state, isLoading: action.value };
     case 'SET_ERROR':
       return { ...state, error: action.message };
+    case 'SET_PAGE':
+      return { ...state, page: action.page, hasNextPage: action.hasNextPage };
+    case 'APPEND_NOTIFICATIONS': {
+      const seen = new Set(state.notifications.map((n) => n.id));
+      return { ...state, notifications: [...state.notifications, ...action.payload.filter((n) => !seen.has(n.id))] };
+    }
     default:
       return state;
   }
@@ -135,6 +146,7 @@ interface NotificationContextType extends NotificationState {
   syncPreferences: () => Promise<void>;
   requestBrowserPermission: () => Promise<void>;
   filteredNotifications: AppNotification[];
+  loadMoreNotifications: () => Promise<void>;
   bellRef: React.RefObject<HTMLButtonElement | null>;
 }
 
@@ -149,6 +161,8 @@ export const useNotifications = () => {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 const PREFS_KEY = 'petchain-notif-prefs';
+/** Page size for the paginated notifications API (#1653). */
+const NOTIFICATIONS_PAGE_SIZE = 20;
 const PERSIST_KEY = 'petchain-notifications';
 const MAX_PERSISTED = 100;
 
@@ -252,6 +266,8 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     activeFilter: 'ALL',
     isLoading: false,
     error: null,
+    page: 0,
+    hasNextPage: false,
   });
 
   // Keep a ref in sync with the latest preferences so callbacks with stable
@@ -281,7 +297,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     // Then fetch fresh from API
     dispatch({ type: 'SET_LOADING', value: true });
     notificationsAPI
-      .getNotifications(user.id)
+      .getNotifications(user.id, { page: 1, limit: NOTIFICATIONS_PAGE_SIZE })
       .then((res) => {
         // Map API Notification → AppNotification, defaulting priority when absent
         // (older backend responses may omit it).
@@ -293,6 +309,11 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         dispatch({ type: 'SET_NOTIFICATIONS', payload: ns });
         dispatch({ type: 'SET_UNREAD', count: res.unreadCount });
         dispatch({ type: 'SET_ERROR', message: null });
+        dispatch({
+          type: 'SET_PAGE',
+          page: 1,
+          hasNextPage: res.hasNextPage ?? res.total > ns.length,
+        });
         persistNotifications(ns);
       })
       .catch(() => {
@@ -573,10 +594,37 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       ? state.notifications
       : state.notifications.filter((n) => n.category === state.activeFilter);
 
+  // Fetch the next page of notifications (#1653).
+  const loadMoreNotifications = useCallback(async () => {
+    if (!user || state.isLoading || !state.hasNextPage) return;
+    const nextPage = state.page + 1;
+    dispatch({ type: 'SET_LOADING', value: true });
+    try {
+      const res = await notificationsAPI.getNotifications(user.id, { page: nextPage, limit: NOTIFICATIONS_PAGE_SIZE });
+      const ns: AppNotification[] = res.data.map((n) => ({
+        ...n,
+        priority: n.priority ?? 'normal',
+        metadata: parseNotificationMetadata(n.metadata),
+      }));
+      dispatch({ type: 'APPEND_NOTIFICATIONS', payload: ns });
+      dispatch({
+        type: 'SET_PAGE',
+        page: nextPage,
+        hasNextPage: res.hasNextPage ?? res.total > nextPage * NOTIFICATIONS_PAGE_SIZE,
+      });
+      dispatch({ type: 'SET_ERROR', message: null });
+    } catch {
+      dispatch({ type: 'SET_ERROR', message: 'Could not load more notifications.' });
+    } finally {
+      dispatch({ type: 'SET_LOADING', value: false });
+    }
+  }, [user, state.isLoading, state.hasNextPage, state.page]);
+
   return (
     <NotificationContext.Provider
       value={{
         ...state,
+        loadMoreNotifications,
         toast,
         dismissToast,
         markRead,

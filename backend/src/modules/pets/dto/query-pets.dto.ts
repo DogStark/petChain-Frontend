@@ -6,6 +6,7 @@ import {
   IsString,
   IsUUID,
   Min,
+  Max,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PetGender } from '../entities/pet-gender.enum';
@@ -22,7 +23,8 @@ export class QueryPetsDto {
   @IsInt()
   @Min(1)
   @IsOptional()
-  limit?: number = 10;
+  @Max(100)
+  limit?: number = 20;
 
   @IsEnum(PetSpecies)
   @IsOptional()

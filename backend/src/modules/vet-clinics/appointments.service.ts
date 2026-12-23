@@ -6,6 +6,7 @@ import {
   forwardRef,
   Optional,
 } from '@nestjs/common';
+import { SlotManagementService } from './slots/slot-management.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, MoreThanOrEqual, Not } from 'typeorm';
@@ -24,6 +25,7 @@ export class AppointmentsService {
     private readonly vetClinicsService: VetClinicsService,
     @Inject(forwardRef(() => AppointmentWaitlistService))
     private readonly appointmentWaitlistService: AppointmentWaitlistService,
+    @Optional() private readonly slotManagement?: SlotManagementService,
     @Optional() private readonly events?: EventEmitter2,
   ) {}
 
@@ -51,7 +53,13 @@ export class AppointmentsService {
   async create(
     createAppointmentDto: CreateAppointmentDto,
   ): Promise<Appointment> {
-    const { vetClinicId, scheduledDate, duration = 30 } = createAppointmentDto;
+    const { vetClinicId, scheduledDate } = createAppointmentDto;
+    // Slot length per appointment type is configurable per clinic (#1655).
+    const duration =
+      createAppointmentDto.duration ??
+      (this.slotManagement
+        ? await this.slotManagement.durationFor(vetClinicId, createAppointmentDto.type)
+        : 30);
 
     await this.vetClinicsService.findOne(vetClinicId);
 
