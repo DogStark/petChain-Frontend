@@ -47,6 +47,10 @@ export class Vet {
   @Column({ type: 'decimal', precision: 9, scale: 6, nullable: true })
   longitude: number;
 
+  /** Vet accepts video consultations (#1646); slots live in telemedicine_availability. */
+  @Column({ default: false })
+  offersTelemedicine: boolean;
+
   @CreateDateColumn()
   createdAt: Date;
 

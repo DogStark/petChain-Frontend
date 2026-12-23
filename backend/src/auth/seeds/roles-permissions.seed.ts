@@ -53,6 +53,12 @@ export class RolesPermissionsSeeder implements OnModuleInit {
       true,
     );
 
+    const superAdmin = await this.createRoleIfNotExists(
+      RoleName.SuperAdmin,
+      'System administrator who can impersonate users for support',
+      true,
+    );
+
     // 3️⃣ Attach permissions to roles
     await this.attachPermissions(petOwner, [
       Permission.READ_OWN_PETS,
@@ -76,6 +82,7 @@ export class RolesPermissionsSeeder implements OnModuleInit {
 
     // Admin only gets ALL_PERMISSIONS
     await this.attachPermissions(admin, [Permission.ALL_PERMISSIONS]);
+    await this.attachPermissions(superAdmin, [Permission.ALL_PERMISSIONS]);
   }
 
   private async createRoleIfNotExists(

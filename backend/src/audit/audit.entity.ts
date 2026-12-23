@@ -25,8 +25,13 @@ export class AuditLog {
   @Column({ type: 'json', nullable: true })
   newData: any;
 
+  /** Who performed the action. While impersonating this is the admin, never the user. */
   @Column()
   userId: string;
+
+  /** The user being impersonated when the action happened (#1645). */
+  @Column({ type: 'uuid', nullable: true })
+  impersonatedUserId: string | null;
 
   @Column()
   hash: string;

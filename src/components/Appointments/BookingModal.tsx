@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 
 import ApiErrorAlert from '@/components/ApiErrorAlert';
+import TelemedicineBooking from '@/components/Telemedicine/TelemedicineBooking';
 import {
   TouchSelect,
   TouchDatePicker,
@@ -118,6 +119,8 @@ export default function BookingModal({
   const [isCheckingAvailability, setIsCheckingAvailability] = useState(false);
   const [clinicServices, setClinicServices] = useState<ClinicService[]>([]);
   const [allergyAcknowledged, setAllergyAcknowledged] = useState(false);
+  /** In-clinic visit or video-only consultation (#1646). */
+  const [visitMode, setVisitMode] = useState<'in-clinic' | 'video'>('in-clinic');
 
   // Keep the phone number in sync if the profile value arrives after mount.
   useEffect(() => {
@@ -366,6 +369,26 @@ export default function BookingModal({
 
         {submitError != null && <ApiErrorAlert error={submitError} />}
 
+        <div role="radiogroup" aria-label="Visit type" className="mb-4 flex gap-2">
+          {(['in-clinic', 'video'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              role="radio"
+              aria-checked={visitMode === mode}
+              onClick={() => setVisitMode(mode)}
+              className={`flex-1 rounded-lg border px-3 py-2 text-sm font-medium ${
+                visitMode === mode ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-gray-200 text-gray-600'
+              }`}
+            >
+              {mode === 'in-clinic' ? 'In-clinic visit' : 'Video consultation'}
+            </button>
+          ))}
+        </div>
+
+        {visitMode === 'video' ? (
+          <TelemedicineBooking />
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="booking-pet" className="mb-1 block text-sm font-medium text-gray-700">
@@ -550,6 +573,7 @@ export default function BookingModal({
             </TouchButton>
           </div>
         </form>
+        )}
       </div>
     </div>
   );

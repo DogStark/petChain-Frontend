@@ -4,7 +4,9 @@ import {
   BadRequestException,
   Inject,
   forwardRef,
+  Optional,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, MoreThanOrEqual, Not } from 'typeorm';
 import { Appointment, AppointmentStatus } from './entities/appointment.entity';
@@ -12,6 +14,7 @@ import { CreateAppointmentDto } from './dto/create-appointment.dto';
 import { UpdateAppointmentDto } from './dto/update-appointment.dto';
 import { VetClinicsService } from './vet-clinics.service';
 import { AppointmentWaitlistService } from '../appointment-waitlist/appointment-waitlist.service';
+import { AppointmentEventPayload, ClinicDomainEvent } from './webhooks/clinic-webhook-events';
 
 @Injectable()
 export class AppointmentsService {
@@ -21,7 +24,25 @@ export class AppointmentsService {
     private readonly vetClinicsService: VetClinicsService,
     @Inject(forwardRef(() => AppointmentWaitlistService))
     private readonly appointmentWaitlistService: AppointmentWaitlistService,
+    @Optional() private readonly events?: EventEmitter2,
   ) {}
+
+  /** Notifies clinic integrations (webhooks, #1648). Never blocks the booking. */
+  private emitAppointmentEvent(event: string, appointment: Appointment): void {
+    const payload: AppointmentEventPayload = {
+      appointmentId: appointment.id,
+      vetClinicId: appointment.vetClinicId,
+      petId: appointment.petId,
+      scheduledDate: appointment.scheduledDate,
+      status: appointment.status,
+      type: appointment.type,
+    };
+    try {
+      this.events?.emit(event, payload);
+    } catch {
+      // Integrations must never break appointment handling.
+    }
+  }
 
   /**
    * Create a new appointment with schedule validation and conflict detection.
@@ -80,7 +101,9 @@ export class AppointmentsService {
       ...createAppointmentDto,
       duration,
     });
-    return await this.appointmentRepository.save(appointment);
+    const saved = await this.appointmentRepository.save(appointment);
+    this.emitAppointmentEvent(ClinicDomainEvent.APPOINTMENT_CREATED, saved);
+    return saved;
   }
 
   /** Returns scheduled-date timestamps for all non-cancelled appointments at a clinic on a given date. */
@@ -248,6 +271,7 @@ export class AppointmentsService {
     const appointment = await this.findOne(id);
     appointment.status = AppointmentStatus.CANCELLED;
     const saved = await this.appointmentRepository.save(appointment);
+    this.emitAppointmentEvent(ClinicDomainEvent.APPOINTMENT_CANCELLED, saved);
 
     // Notify waitlist users that a slot is available
     await this.appointmentWaitlistService
