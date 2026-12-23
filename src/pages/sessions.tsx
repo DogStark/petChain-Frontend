@@ -65,12 +65,10 @@ export default function SessionsPage() {
     try {
       setLoading(true);
       setError(null);
-      const sessionsData = await userAPI.getAllSessions();
+      const sessionsData = (await userAPI.getAllSessions()).filter((s) => s.isActive);
       setSessions(sessionsData);
-      const activeSessions = sessionsData.filter((s) => s.isActive);
-      if (activeSessions.length > 0) {
-        setCurrentSessionId(activeSessions[0].id);
-      }
+      // Highlight the session this browser is using, not just the first one (#1651).
+      setCurrentSessionId(sessionsData.find((s) => s.isCurrentSession)?.id ?? null);
     } catch (err: unknown) {
       const errorMsg = err.response?.data?.message || err.message || 'Failed to load sessions';
       setError(errorMsg);
@@ -118,10 +116,9 @@ export default function SessionsPage() {
     try {
       setActionLoading('all');
       setError(null);
-      if (currentSessionId) {
-        await userAPI.revokeOtherSessions(currentSessionId);
-        setSessions((prev) => prev.filter((s) => s.id === currentSessionId));
-      }
+      // The server keeps the session bound to this request's access token.
+      await userAPI.revokeOtherSessions(currentSessionId ?? '');
+      setSessions((prev) => prev.filter((s) => s.id === currentSessionId));
     } catch (err: unknown) {
       const errorMsg = err.response?.data?.message || err.message || 'Failed to revoke sessions';
       setError(errorMsg);
@@ -183,7 +180,7 @@ export default function SessionsPage() {
                   {sessions.map((session) => {
                     const isCurrent = session.id === currentSessionId;
                     const lastActive = session.lastActivityAt
-                      ? new Date(session.lastActivityAt).toLocaleDateString()
+                      ? new Date(session.lastActivityAt).toLocaleString()
                       : 'Never';
                     const { browser, os, deviceType } = parseUserAgent(session.userAgent ?? '');
                     const deviceIcon = deviceType === 'desktop' ? '💻' : deviceType === 'tablet' ? '📟' : '📱';
@@ -191,7 +188,11 @@ export default function SessionsPage() {
                     return (
                       <div
                         key={session.id}
-                        className="border border-gray-200 rounded-lg p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                        data-testid={`session-${session.id}`}
+                        aria-current={isCurrent ? 'true' : undefined}
+                        className={`rounded-lg p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${
+                          isCurrent ? 'border-2 border-green-500 bg-green-50' : 'border border-gray-200'
+                        }`}
                       >
                         <div className="flex items-start space-x-4 min-w-0">
                           <div className="shrink-0">
@@ -215,7 +216,7 @@ export default function SessionsPage() {
                               )}
                             </h3>
                             <p className="text-sm text-gray-600">
-                              {browser} on {os}
+                              <span className="capitalize">{deviceType}</span> · {browser} on {os}
                             </p>
                             <p className="text-sm text-gray-600 break-words">
                               {formatLocation(session.location)}
@@ -225,15 +226,14 @@ export default function SessionsPage() {
                           </div>
                         </div>
 
-                        {!isCurrent && (
-                          <button
-                            onClick={() => handleRevoke(session.id)}
-                            disabled={actionLoading === session.id}
-                            className="self-end sm:self-auto shrink-0 text-red-600 hover:text-red-800 text-sm font-medium disabled:opacity-50"
-                          >
-                            {actionLoading === session.id ? 'Revoking...' : 'Revoke'}
-                          </button>
-                        )}
+                        <button
+                          onClick={() => handleRevoke(session.id)}
+                          disabled={actionLoading === session.id}
+                          aria-label={`Revoke ${isCurrent ? 'this device' : `${browser} on ${os}`}`}
+                          className="self-end sm:self-auto shrink-0 text-red-600 hover:text-red-800 text-sm font-medium disabled:opacity-50"
+                        >
+                          {actionLoading === session.id ? 'Revoking...' : isCurrent ? 'Revoke (sign out)' : 'Revoke'}
+                        </button>
                       </div>
                     );
                   })}

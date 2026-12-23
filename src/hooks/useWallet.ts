@@ -255,6 +255,27 @@ export function useWallet() {
     }
   }, []);
 
+  // ─── Trustlines (#1650) ─────────────────────────────────────────────────────
+  const addTrustline = useCallback(
+    async (pin: string, assetCode: string, issuer: string, limit?: string) => {
+      if (!selectedWallet) throw new Error('No wallet selected.');
+      setLoading(true);
+      setError(null);
+      try {
+        const result = await walletService.addTrustline(selectedWallet, pin, assetCode, issuer, limit);
+        await refreshBalance();
+        return result;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Adding the trustline failed.';
+        setError(msg);
+        throw err;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [selectedWallet, refreshBalance]
+  );
+
   // ─── Testnet funding ───────────────────────────────────────────────────────
   const fundTestnet = useCallback(async () => {
     if (!selectedWallet) throw new Error('No wallet selected.');
@@ -292,6 +313,7 @@ export function useWallet() {
     refreshWallets,
     refreshBalance,
     sendPayment,
+    addTrustline,
     setupMultiSig,
     removeSigner,
     exportBackup,

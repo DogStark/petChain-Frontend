@@ -21,6 +21,10 @@ export interface WalletBalance {
   limit?: string;
   buying_liabilities?: string;
   selling_liabilities?: string;
+  /** Approximate USD value, filled in client-side (#1650). */
+  fiatValue?: number;
+  /** Asset logo from the issuer's stellar.toml, when available (#1650). */
+  logoUrl?: string;
 }
 
 export interface WalletSigner {

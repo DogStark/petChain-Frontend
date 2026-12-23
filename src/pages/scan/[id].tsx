@@ -12,6 +12,9 @@ import type { PetEmergencyInfo, EmergencyContact } from '@/types/pet';
 
 // export const dynamic = 'force-dynamic';
 
+/** Stable tag links use the pet's UUID; older tags use a QR code id. */
+const PET_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 interface PublicProfile {
   qrCodeId: string;
   petId: string;
@@ -45,9 +48,18 @@ export default function ScanPage({
       try {
         // Record the scan without collecting precise identity or location data.
         const deviceType = /Mobi|Android/i.test(navigator.userAgent) ? 'mobile' : 'desktop';
-        qrcodeAPI.recordScan(id, { deviceType, locationConsent: false }).catch(() => {});
+        const scanMeta = { deviceType, locationConsent: false } as const;
 
-        const qr = await qrcodeAPI.getOne(id);
+        // Tags link to the stable /scan/<pet-id> URL (#1649) and always show the
+        // pet's current data. Older tags link to /scan/<tag code>; both work.
+        let qr;
+        if (PET_ID_RE.test(id)) {
+          qr = await qrcodeAPI.getActiveForPet(id);
+          qrcodeAPI.recordScan(qr.qrCodeId, scanMeta).catch(() => {});
+        } else {
+          qrcodeAPI.recordScan(id, scanMeta).catch(() => {});
+          qr = await qrcodeAPI.getOne(id);
+        }
 
         if (!qr.isActive) {
           setProfile(null);

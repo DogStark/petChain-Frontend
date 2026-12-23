@@ -1,4 +1,7 @@
 import { Injectable, Optional, UnauthorizedException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { Session } from '../entities/session.entity';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
@@ -9,6 +12,8 @@ import { ImpersonationClaim } from '../interfaces/impersonation.interface';
 export interface JwtPayload {
   sub: string; // User ID
   email: string;
+  /** Device session this token belongs to (#1651). */
+  sid?: string;
   /** Present on impersonation tokens (#1645). */
   imp?: ImpersonationClaim;
   iat?: number;
@@ -20,6 +25,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
     private readonly configService: ConfigService,
     private readonly usersService: UsersService,
+    @Optional()
+    @InjectRepository(Session)
+    private readonly sessionRepository?: Repository<Session>,
     @Optional() private readonly impersonationService?: ImpersonationService,
   ) {
     const secret = configService.get<string>('auth.jwtSecret');
@@ -61,6 +69,15 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         throw new UnauthorizedException('Impersonation session has ended');
       }
       return Object.assign(user, { impersonation: context });
+    }
+
+    if (payload.sid && this.sessionRepository) {
+      // A revoked device session invalidates its access tokens at once (#1651).
+      const session = await this.sessionRepository.findOne({ where: { id: payload.sid, userId: user.id } });
+      if (!session) {
+        throw new UnauthorizedException('Session has been revoked');
+      }
+      return Object.assign(user, { sessionId: payload.sid });
     }
 
     return user;

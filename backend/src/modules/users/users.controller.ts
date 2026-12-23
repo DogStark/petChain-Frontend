@@ -15,6 +15,8 @@ import {
   UseGuards,
   UseInterceptors,
   UploadedFile,
+  Inject,
+  forwardRef,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { UsersService } from './users.service';
@@ -38,6 +40,7 @@ import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { RoleName } from '../../auth/constants/roles.enum';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import { DeviceSessionsService } from '../../auth/services/device-sessions.service';
 
 @Controller('users')
 export class UsersController {
@@ -49,6 +52,8 @@ export class UsersController {
     private readonly onboardingService: OnboardingService,
     private readonly searchService: UserSearchService,
     private readonly fileUploadService?: FileUploadService,
+    @Inject(forwardRef(() => DeviceSessionsService))
+    private readonly deviceSessions: DeviceSessionsService,
   ) {}
 
   /**
@@ -303,8 +308,9 @@ export class UsersController {
    */
   @Get('me/sessions')
   @UseGuards(JwtAuthGuard)
-  async getActiveSessions(@CurrentUser() user: User) {
-    return await this.sessionService.getActiveSessions(user.id);
+  async getActiveSessions(@CurrentUser() user: User & { sessionId?: string }) {
+    // Device sessions created at sign-in (#1651); the current one is flagged.
+    return await this.deviceSessions.list(user);
   }
 
   /**
@@ -313,8 +319,8 @@ export class UsersController {
    */
   @Get('me/sessions/all')
   @UseGuards(JwtAuthGuard)
-  async getAllSessions(@CurrentUser() user: User) {
-    return await this.sessionService.getAllSessions(user.id);
+  async getAllSessions(@CurrentUser() user: User & { sessionId?: string }) {
+    return await this.deviceSessions.list(user);
   }
 
   /**
@@ -325,10 +331,11 @@ export class UsersController {
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   async revokeSession(
-    @CurrentUser() user: User,
+    @CurrentUser() user: User & { sessionId?: string },
     @Param('sessionId') sessionId: string,
   ): Promise<void> {
-    await this.sessionService.revokeSession(sessionId);
+    // Scoped to the caller, invalidates the device's tokens and emails a notice (#1651).
+    await this.deviceSessions.revoke(user, sessionId);
 
     // Log activity
     await this.activityLogService.logActivity({
@@ -347,13 +354,10 @@ export class UsersController {
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   async revokeOtherSessions(
-    @CurrentUser() user: User,
-    @Body() body: { currentSessionId: string },
+    @CurrentUser() user: User & { sessionId?: string },
+    @Body() body: { currentSessionId?: string },
   ): Promise<void> {
-    await this.sessionService.revokeOtherSessions(
-      user.id,
-      body.currentSessionId,
-    );
+    await this.deviceSessions.revokeOthers(user, body?.currentSessionId);
 
     // Log activity
     await this.activityLogService.logActivity({

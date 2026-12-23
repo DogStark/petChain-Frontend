@@ -30,6 +30,13 @@ export class Session {
   @Column()
   userAgent: string;
 
+  /** Approximate location from edge geo headers at sign-in (#1651). */
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  city: string | null;
+
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  country: string | null;
+
   @Column({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   lastActivityAt: Date;
 

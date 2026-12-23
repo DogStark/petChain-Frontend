@@ -11,6 +11,7 @@ import {
   HttpStatus,
   HttpCode,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
@@ -75,6 +76,17 @@ export class QRCodesController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async findOne(@Param('id') id: string): Promise<QRCodeResponseDto> {
     const qrcode = await this.qrcodesService.findOne(id);
+    return QRCodeResponseDto.fromEntity(qrcode);
+  }
+
+  /**
+   * Active tag for a pet — backs the stable /scan/[pet-id] URL (#1649)
+   * GET /qrcodes/pet/:petId/active
+   */
+  @Get('pet/:petId/active')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async findActiveForPet(@Param('petId', ParseUUIDPipe) petId: string): Promise<QRCodeResponseDto> {
+    const qrcode = await this.qrcodesService.findActiveByPetId(petId);
     return QRCodeResponseDto.fromEntity(qrcode);
   }
 
