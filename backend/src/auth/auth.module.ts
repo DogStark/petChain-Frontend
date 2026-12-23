@@ -29,6 +29,9 @@ import { RoleAuditLog } from './entities/role-audit-log.entity';
 import { FailedLoginAttempt } from './entities/failed-login-attempt.entity';
 import { LoginHistory } from './entities/login-history.entity';
 import { AuthSecurityEvent } from './entities/auth-security-event.entity';
+import { ImpersonationSession } from './entities/impersonation-session.entity';
+import { ImpersonationService } from './services/impersonation.service';
+import { ImpersonationController } from './controllers/impersonation.controller';
 import { EmailNotificationService } from './services/email-notification.service';
 import { SessionService } from './services/session.service';
 import { PasswordResetService } from './services/password-reset.service';
@@ -58,6 +61,7 @@ import { EmailService as AppEmailService } from '../modules/email/email.service'
       FailedLoginAttempt,
       LoginHistory,
       AuthSecurityEvent,
+      ImpersonationSession,
     ]),
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({
@@ -98,7 +102,7 @@ import { EmailService as AppEmailService } from '../modules/email/email.service'
     SmsModule,
     EmailModule,
   ],
-  controllers: [AuthController, RolesController],
+  controllers: [AuthController, RolesController, ImpersonationController],
   providers: [
     AuthService,
     JwtStrategy,
@@ -110,6 +114,7 @@ import { EmailService as AppEmailService } from '../modules/email/email.service'
     PermissionsService,
     RolesPermissionsSeeder,
     DeviceSessionsService,
+    ImpersonationService,
     EmailNotificationService,
     SessionService,
     PasswordResetService,

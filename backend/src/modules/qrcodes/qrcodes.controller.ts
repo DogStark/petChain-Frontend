@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
-import { QRCodesService } from './qrcodes.service';
+import { PublicGalleryPhoto, QRCodesService } from './qrcodes.service';
 import { CreateQRCodeDto, BatchCreateQRCodeDto } from './dto/create-qrcode.dto';
 import { UpdateQRCodeDto } from './dto/update-qrcode.dto';
 import { ScanQRCodeDto } from './dto/scan-qrcode.dto';
@@ -88,6 +88,16 @@ export class QRCodesController {
   async findActiveForPet(@Param('petId', ParseUUIDPipe) petId: string): Promise<QRCodeResponseDto> {
     const qrcode = await this.qrcodesService.findActiveByPetId(petId);
     return QRCodeResponseDto.fromEntity(qrcode);
+  }
+
+  /**
+   * Public, read-only pet photo gallery for the scan view (#1644)
+   * GET /qrcodes/:id/gallery
+   */
+  @Get(':id/gallery')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async getGallery(@Param('id') id: string): Promise<PublicGalleryPhoto[]> {
+    return this.qrcodesService.getGallery(id);
   }
 
   /**

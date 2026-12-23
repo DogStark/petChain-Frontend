@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { tap } from 'rxjs';
 import { AuditService } from './audit.service';
+import { actingUserId } from '../auth/interfaces/impersonation.interface';
 
 @Injectable()
 export class AuditInterceptor implements NestInterceptor {
@@ -22,7 +23,10 @@ export class AuditInterceptor implements NestInterceptor {
           await this.auditService.logAction({
             action: method,
             entity: url,
-            userId: user?.id || 'anonymous',
+            // During impersonation the request runs as the user, but the
+            // action is recorded under the admin's identity (#1645).
+            userId: actingUserId(user) || 'anonymous',
+            impersonatedUserId: user?.impersonation ? user.id : null,
             newData: body,
           });
         } catch (err) {

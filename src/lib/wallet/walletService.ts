@@ -536,7 +536,15 @@ export class WalletService {
       throw new Error('Friendbot is only available on Testnet.');
     }
     const friendbotUrl = getNetworkConfigFor('TESTNET').friendbotUrl;
-    const res = await fetch(`${friendbotUrl}?addr=${encodeURIComponent(publicKey)}`);
+    let res: Response;
+    try {
+      res = await fetch(`${friendbotUrl}?addr=${encodeURIComponent(publicKey)}`);
+    } catch {
+      throw new Error('Friendbot is unavailable right now. Please try again later.');
+    }
+    if (res.status >= 500) {
+      throw new Error('Friendbot is unavailable right now. Please try again later.');
+    }
     if (!res.ok) {
       throw new Error('Friendbot funding failed. The account may already be funded.');
     }

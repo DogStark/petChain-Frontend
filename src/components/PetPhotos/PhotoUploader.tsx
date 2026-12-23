@@ -9,6 +9,8 @@ const MAX_FILE_SIZE_MB = 10;
 const COMPRESSION_MAX_SIZE_MB = 2;
 const COMPRESSION_MAX_DIMENSION = 1920;
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+/** The upload endpoint accepts at most 10 files per request. */
+const MAX_FILES_PER_UPLOAD = 10;
 
 /**
  * Upload phases shown to the user as meaningful progress feedback.
@@ -173,7 +175,10 @@ export const PhotoUploader: React.FC<PhotoUploaderProps> = ({
         return true;
       });
 
-      const slotsAvailable = remainingSlots - stagedFiles.length;
+      const slotsAvailable = Math.min(
+        remainingSlots - stagedFiles.length,
+        MAX_FILES_PER_UPLOAD - stagedFiles.length,
+      );
       const toProcess = valid.slice(0, Math.max(0, slotsAvailable));
       if (toProcess.length === 0) {
         setPhaseProgress({ phase: 'idle', percent: 0, label: '' });

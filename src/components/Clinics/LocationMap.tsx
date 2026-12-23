@@ -186,6 +186,9 @@ export default function LocationMap({
   locations,
   hours = [],
 }: LocationMapProps) {
+  const [viewMode, setViewMode] = useState<"map" | "list">("map");
+  const [listQuery, setListQuery] = useState("");
+  const [listSort, setListSort] = useState<"name" | "city" | "distance">("name");
   const [mapState, setMapState] = useState<MapState>("idle");
   const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
   const [geolocationSupported, setGeolocationSupported] = useState(true);
@@ -202,25 +205,31 @@ export default function LocationMap({
   const locationsWithoutCoords = locations.filter((l) => !l.coordinates);
   const allLocations = [...locationsWithCoords, ...locationsWithoutCoords];
 
-  const sortedLocations = userLocation
-    ? [...allLocations].sort((a, b) => {
-        if (!a.coordinates) return 1;
-        if (!b.coordinates) return -1;
-        const distA = calculateDistance(
-          userLocation.lat,
-          userLocation.lng,
-          a.coordinates.lat,
-          a.coordinates.lng
-        );
-        const distB = calculateDistance(
-          userLocation.lat,
-          userLocation.lng,
-          b.coordinates.lat,
-          b.coordinates.lng
-        );
-        return distA - distB;
-      })
-    : allLocations;
+  const visibleLocations = allLocations
+    .filter((location) =>
+      `${location.name} ${location.address} ${location.city}`
+        .toLowerCase()
+        .includes(listQuery.trim().toLowerCase())
+    )
+    .sort((a, b) => {
+      if (listSort === "distance" && userLocation) {
+        const distanceFor = (location: ClinicLocation) =>
+          location.coordinates
+            ? calculateDistance(
+                userLocation.lat,
+                userLocation.lng,
+                location.coordinates.lat,
+                location.coordinates.lng
+              )
+            : Number.POSITIVE_INFINITY;
+        return distanceFor(a) - distanceFor(b);
+      }
+      const left = listSort === "city" ? a.city : a.name;
+      const right = listSort === "city" ? b.city : b.name;
+      return left.localeCompare(right) || a.name.localeCompare(b.name);
+    });
+  const visibleLocationsWithCoords = visibleLocations.filter((location) => location.coordinates);
+  const visibleLocationsWithoutCoords = visibleLocations.filter((location) => !location.coordinates);
 
   const defaultBounds = getMapBounds(locationsWithCoords, userLocation);
   const mapBounds = view ?? defaultBounds;
@@ -321,6 +330,7 @@ export default function LocationMap({
           lat: position.coords.latitude,
           lng: position.coords.longitude,
         });
+        setListSort("distance");
         setMapState("loaded");
       },
       (error) => {
@@ -342,6 +352,7 @@ export default function LocationMap({
 
   const handleRetry = useCallback(() => {
     setUserLocation(null);
+    setListSort("name");
     setConsentRequested(false);
     setConsentDenied(false);
     setMapState("loading");
@@ -377,10 +388,60 @@ export default function LocationMap({
   const getCallUrl = (phone: string) => `tel:${phone.replace(/\s/g, "")}`;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 h-full">
+    <div>
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Clinic results view">
+          <button
+            type="button"
+            aria-pressed={viewMode === "map"}
+            onClick={() => setViewMode("map")}
+            className="rounded-md border border-blue-600 px-4 py-2 text-sm font-medium text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            Map view
+          </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === "list"}
+            onClick={() => setViewMode("list")}
+            className="rounded-md border border-blue-600 px-4 py-2 text-sm font-medium text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            List view
+          </button>
+        </div>
+        <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          {viewMode === "list" ? "List view" : "Map view"} selected. {visibleLocations.length} clinic locations shown.
+        </p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="clinic-location-search" className="mb-1 block text-sm font-medium text-gray-700">Filter locations</label>
+            <input
+              id="clinic-location-search"
+              type="search"
+              value={listQuery}
+              onChange={(event) => setListQuery(event.target.value)}
+              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+          <div>
+            <label htmlFor="clinic-location-sort" className="mb-1 block text-sm font-medium text-gray-700">Sort locations</label>
+            <select
+              id="clinic-location-sort"
+              value={listSort}
+              onChange={(event) => setListSort(event.target.value as "name" | "city" | "distance")}
+              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="name">Name</option>
+              <option value="city">City</option>
+              <option value="distance" disabled={!userLocation}>Distance (share location first)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div className={`grid grid-cols-1 gap-8 ${viewMode === "map" ? "lg:grid-cols-2" : ""}`}>
       {/* Map Area */}
       <div
-        className="bg-blue-50 rounded-3xl overflow-hidden relative min-h-[300px] lg:min-h-[400px]"
+        className={`bg-blue-50 rounded-3xl overflow-hidden relative min-h-[300px] lg:min-h-[400px] ${viewMode === "list" ? "hidden" : ""}`}
         role="region"
         aria-label="Clinic location map"
         aria-live="polite"
@@ -422,15 +483,84 @@ export default function LocationMap({
             </button>
           </div>
 
-          {/* Cluster and single markers */}
-          {clusters.map((cluster) => {
-            const point = projectToPixel(
-              cluster.lat,
-              cluster.lng,
-              mapBounds,
-              containerSize.width,
-              containerSize.height
-            );
+        {mapState === "no-geolocation" && (
+          <div
+            className="absolute inset-0 flex flex-col items-center justify-center bg-gray-50 z-10 p-6"
+            role="status"
+            aria-label="Location not available"
+          >
+            <Map
+              className="w-10 h-10 text-gray-400 mb-3"
+              aria-hidden="true"
+            />
+            <p className="text-sm font-semibold text-gray-700 mb-1">
+              {consentDenied
+                ? "Location access denied"
+                : !geolocationSupported
+                ? "Location not supported"
+                : "Location unavailable"}
+            </p>
+            <p className="text-xs text-gray-500 text-center mb-4">
+              {consentDenied
+                ? "You denied location access. You can still browse clinic locations in the list below."
+                : !geolocationSupported
+                ? "Your browser doesn't support geolocation. Clinic locations are shown in the list below."
+                : "We couldn't determine your location. Clinic locations are shown in the list below."}
+            </p>
+            <div className="flex gap-2">
+              {!consentDenied && geolocationSupported && (
+                <button
+                  onClick={requestLocation}
+                  className="px-4 py-2 bg-blue-100 text-blue-700 text-sm font-semibold rounded-lg hover:bg-blue-200 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+                >
+                  <Crosshair className="w-4 h-4 inline mr-1" />
+                  Try Again
+                </button>
+              )}
+              <button
+                onClick={handleRetry}
+                className="px-4 py-2 bg-gray-100 text-gray-700 text-sm font-semibold rounded-lg hover:bg-gray-200 transition-colors focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2"
+              >
+                Refresh Map
+              </button>
+            </div>
+          </div>
+        )}
+
+        {(mapState === "idle" || mapState === "loaded") && (
+          <>
+            <div
+              ref={mapContainerRef}
+              className="absolute inset-0 bg-gradient-to-br from-blue-100 via-blue-50 to-green-50"
+              aria-hidden="true"
+            >
+              <div className="absolute inset-0 bg-[url('https://api.mapbox.com/styles/v1/mapbox/light-v10/static/-0.1276,51.5072,12/800x600?access_token=none')] bg-cover bg-center opacity-30" />
+            </div>
+
+            {visibleLocationsWithCoords.map((loc) => {
+              if (!loc.coordinates || !mapContainerRef.current) return null;
+              const pos = projectToPixel(
+                loc.coordinates.lat,
+                loc.coordinates.lng,
+                mapBounds,
+                containerSize.width,
+                containerSize.height
+              );
+              const isHovered = hoveredLocation === loc.id;
+              const isActive = activeLocation === loc.id;
+
+              return null;
+            })}
+
+            {/* Cluster and single markers */}
+            {clusters.map((cluster) => {
+              const point = projectToPixel(
+                cluster.lat,
+                cluster.lng,
+                mapBounds,
+                containerSize.width,
+                containerSize.height
+              );
 
             if (cluster.count > 1) {
               return (
@@ -472,6 +602,25 @@ export default function LocationMap({
           })}
         </div>
       </div>
+
+        {viewMode === "map" && visibleLocationsWithoutCoords.length > 0 && visibleLocationsWithCoords.length > 0 && (
+          <div className="text-center py-2">
+            <p className="text-xs text-gray-400 font-medium">
+              {visibleLocationsWithoutCoords.length} location
+              {visibleLocationsWithoutCoords.length > 1 ? "s" : ""} without map
+              coordinates
+            </p>
+          </div>
+        )}
+
+        {visibleLocations.length === 0 && (
+          <div className="text-center py-12">
+            <MapPin className="w-12 h-12 text-gray-300 mx-auto mb-3" />
+            <p className="text-sm font-semibold text-gray-500">
+              {allLocations.length === 0 ? "No clinic locations available" : "No locations match your filter"}
+            </p>
+          </div>
+        )}
 
       {/* Location list */}
       <div className="space-y-4 overflow-y-auto">
@@ -557,6 +706,7 @@ export default function LocationMap({
           );
         })}
       </div>
+    </div>
     </div>
   );
 }

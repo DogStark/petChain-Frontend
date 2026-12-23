@@ -17,6 +17,7 @@ import {
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { PetPhotosService } from './pet-photos.service';
 import { ReorderPhotosDto } from './dto/reorder-photos.dto';
+import { UpdatePhotoMetadataDto } from './dto/update-photo-metadata.dto';
 import { PetPhoto } from './entities/pet-photo.entity';
 
 @Controller('pets/:petId/photos')
@@ -51,6 +52,15 @@ export class PetPhotosController {
     @Param('photoId', ParseUUIDPipe) photoId: string,
   ): Promise<PetPhoto> {
     return this.petPhotosService.setPrimary(petId, photoId);
+  }
+
+  @Patch(':photoId')
+  updateMetadata(
+    @Param('petId', ParseUUIDPipe) petId: string,
+    @Param('photoId', ParseUUIDPipe) photoId: string,
+    @Body() dto: UpdatePhotoMetadataDto,
+  ): Promise<PetPhoto> {
+    return this.petPhotosService.updateMetadata(petId, photoId, dto);
   }
 
   @Put('reorder')
