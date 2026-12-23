@@ -10,6 +10,67 @@ import { GetServerSideProps } from 'next';
 
 export const dynamic = 'force-dynamic';
 
+/**
+ * Normalize a post-authentication redirect target to a same-origin
+ * application path. Returns null when the value is not a safe target.
+ *
+ * Rejects external URLs, protocol-relative URLs, backslash/encoded bypass
+ * payloads, and javascript:/data: schemes. Preserves safe deep links
+ * (path + query + hash) after normalization.
+ */
+export function normalizeRedirectTarget(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+
+  let value = raw.trim();
+  if (!value) return null;
+
+  // Decode percent-encoded payloads (possibly multiple layers) so that
+  // encoded open-redirect attempts are evaluated on their real value.
+  for (let i = 0; i < 3; i++) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(value);
+    } catch {
+      return null;
+    }
+    if (decoded === value) break;
+    value = decoded;
+  }
+
+  value = value.trim();
+  if (!value) return null;
+
+  // Reject control characters and whitespace that can smuggle schemes.
+  if (/[\u0000-\u001f\u007f\s]/.test(value)) return null;
+
+  // Reject backslashes (browsers treat them as slashes in some contexts).
+  if (value.includes('\\')) return null;
+
+  // Must be an absolute application path.
+  if (!value.startsWith('/')) return null;
+
+  // Reject protocol-relative URLs (//evil.com) and their variants.
+  if (value.startsWith('//')) return null;
+
+  // Reject any scheme-like prefix (javascript:, data:, http:, etc.).
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return null;
+
+  // Resolve against a fixed origin to normalize dot segments and confirm
+  // the result stays same-origin.
+  let resolved: URL;
+  try {
+    resolved = new URL(value, 'https://app.local');
+  } catch {
+    return null;
+  }
+  if (resolved.origin !== 'https://app.local') return null;
+
+  const normalized = `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  if (!normalized.startsWith('/') || normalized.startsWith('//')) return null;
+
+  return normalized;
+}
+
 export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -19,9 +80,18 @@ export default function LoginPage() {
   const { login, loginWith2FA, recoverWith2FA } = useAuth();
   const router = useRouter();
 
+  // Surface the reason when the session ended unexpectedly (e.g. the token
+  // refresh failed and the API layer redirected here). Derived during render
+  // so no effect is needed to sync the query string into state.
+  const queryError = Array.isArray(router.query.error) ? router.query.error[0] : router.query.error;
+  const displayError =
+    error || (queryError === 'session_expired' ? 'Your session has expired. Please sign in again.' : '');
+
   const getRedirectTarget = () => {
     const next = router.query.next;
-    if (typeof next === 'string' && isSafeRedirectPath(next)) return next;
+    const candidate = Array.isArray(next) ? next[0] : next;
+    const normalized = normalizeRedirectTarget(candidate);
+    if (normalized && isSafeRedirectPath(normalized)) return normalized;
     return '/dashboard';
   };
 
@@ -116,7 +186,7 @@ export default function LoginPage() {
             required
           />
 
-          {error && (
+          {displayError && (
             <div
               role="alert"
               className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700 flex items-start gap-2"
@@ -124,7 +194,7 @@ export default function LoginPage() {
               <svg className="w-4 h-4 mt-0.5 shrink-0" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12 2a10 10 0 100 20A10 10 0 0012 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z" />
               </svg>
-              {error}
+              {displayError}
             </div>
           )}
 

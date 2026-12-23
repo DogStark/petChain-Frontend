@@ -1,0 +1,45 @@
+// Prisma schema for the clinic management backend.
+// NOTE: This file is provided as a partial view; append the new model below
+// the existing models without altering unrelated definitions.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Analytics chart annotations (issue #1500)
+//
+// Stores admin-authored annotations (policy/protocol change markers) that are
+// rendered as vertical reference lines on analytics charts. Annotations are
+// scoped per clinic and per chart type, and track the creating admin so they
+// can be edited or deleted by their author.
+// ---------------------------------------------------------------------------
+
+enum AnalyticsChartType {
+  VACCINATION_COMPLIANCE
+  APPOINTMENT_VOLUME
+  FINANCIAL
+}
+
+model AnalyticsAnnotation {
+  id          String             @id @default(cuid())
+  clinicId    String
+  chartType   AnalyticsChartType
+  date        DateTime
+  label       String
+  description String?
+  createdById String
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  clinic    Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  createdBy User   @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([clinicId, chartType, date])
+  @@index([createdById])
+}

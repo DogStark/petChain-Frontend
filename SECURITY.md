@@ -7,72 +7,148 @@
 | 1.0.x   | :white_check_mark: |
 | < 1.0   | :x:                |
 
+## Dependency Vulnerability Scanning
+
+Dependency vulnerabilities are scanned automatically in CI so known issues in npm packages cannot ship to production undetected.
+
+### CI audit (every pull request)
+
+- The `dependency-audit` GitHub Actions workflow runs `npm audit` for **both** `frontend/` and `backend/` on every pull request.
+- The check **fails** when any **high** or **critical** severity vulnerability is reported (`npm audit --audit-level=high`).
+- Medium and low findings are reported in the job log but do not fail the build.
+
+### Dependabot
+
+- Dependabot is enabled (`.github/dependabot.yml`) for the `frontend` and `backend` npm ecosystems.
+- Security updates are opened automatically as pull requests and are subject to the same audit gate.
+
+### Weekly scheduled scan
+
+- A scheduled workflow runs the audit weekly and posts the summary to the **security channel** (configured via the `SECURITY_SLACK_WEBHOOK` repository secret).
+
+### Allowlisting false positives
+
+False positives can be allowlisted so they do not block CI, but **only with a documented justification**:
+
+1. Add an entry to the `audit-allowlist.json` file at the repository root with the advisory ID, package name, and a written justification explaining why the finding does not apply.
+2. Reference the justification in the pull request that introduces the allowlist entry.
+3. Allowlist entries are reviewed periodically and removed once the advisory is resolved or no longer applies.
+
+Example entry:
+
+```json
+{
+  "advisories": [
+    {
+      "id": "GHSA-xxxx-xxxx-xxxx",
+      "package": "example-package",
+      "justification": "Vulnerable code path is not reachable in our usage; tracked in #1234."
+    }
+  ]
+}
+```
+
 ## Reporting a Vulnerability
 
-We take security vulnerabilities seriously. Please follow these steps:
+If you discover a security vulnerability, please report it responsibly by emailing the maintainers rather than opening a public issue. We aim to acknowledge reports within 48 hours.
 
-### 🔒 Private Disclosure
+## Zero-Knowledge Proof (ZKP) Flow
 
-**DO NOT** create a public GitHub issue for security vulnerabilities.
+This project uses zero-knowledge proofs to protect sensitive appointment and identity data. The full scheme, sequence diagram, protected fields, and a local demo command are documented in [`docs/ZKP.md`](docs/ZKP.md).
 
-Instead, please:
+### Summary
 
-1. **Email**: Send details to security@petchain.com
-2. **Telegram**: Contact [@llins_x](https://t.me/llins_x) privately
-3. **Include**:
-   - Description of the vulnerability
-   - Steps to reproduce
-   - Potential impact
-   - Suggested fix (if any)
+- **Circuit**: The ZKP circuit encodes the appointment/eligibility constraints (e.g., valid slot, authorized participant, non-revoked credential) without revealing the underlying private inputs.
+- **Prover**: Runs client-side (or in the backend prover service) to generate a proof from private witness data and public inputs.
+- **Verifier**: Verifies proofs on-chain via a Stellar smart contract, checking the proof against the public inputs before accepting state transitions.
 
-### 📋 What to Include
+### ZKP-Protected Data Fields
 
-- **Component**: Frontend, Backend, or Smart Contracts
-- **Severity**: Critical, High, Medium, Low
-- **Attack Vector**: Network, Local, Physical
-- **Proof of Concept**: Code or screenshots
+The following fields are treated as private witness inputs and are never revealed on-chain or in proof metadata:
 
-### ⏱️ Response Timeline
+- Patient/participant identity attributes (name, contact details, identifiers)
+- Credential/eligibility secrets
+- Appointment private notes and reason-for-visit
+- Any field marked `private` in the appointment payload schema
 
-- **Acknowledgment**: Within 24 hours
-- **Initial Assessment**: Within 72 hours  
-- **Status Updates**: Weekly until resolved
-- **Fix Timeline**: Based on severity
-  - Critical: 1-7 days
-  - High: 7-30 days
-  - Medium: 30-90 days
-  - Low: 90+ days
+### Local Proof Generation Demo
 
-### 🏆 Recognition
+To generate and verify a proof locally for testing:
 
-We appreciate security researchers and will:
-- Credit you in our security advisories (if desired)
-- Add you to our Hall of Fame
-- Consider bug bounties for significant findings
+```bash
+# From the repository root
+npm run zkp:demo
+```
 
-### 🛡️ Security Best Practices
+See `docs/ZKP.md` for prerequisites, expected output, and verification steps.
 
-**For Contributors:**
-- Never commit secrets or API keys
-- Use environment variables for sensitive data
-- Follow OWASP security guidelines
-- Keep dependencies updated
-- Use TypeScript strict mode
-- Validate all inputs
-- Implement proper authentication
-- Use HTTPS in production
-- Keep emergency QR scan analytics minimized: no raw IPs, no precise coordinates, no contact details, no user identifiers in analytics payloads
-- Only store coarse, consented location fields (for example country/region) when explicitly granted, and keep analytics retention bounded to 30 days
+## Supported Versions
+
+Security fixes are applied to the latest release on the default branch.
+
+### 🔐 Authorization model (admin access)
+
+Admin access is enforced **server-side** at the API boundary. Client-side route guards (for example `ProtectedRoute` and `src/lib/api/requireAdmin.ts`) are a UX convenience only and must never be treated as a security control.
+
+- Every admin endpoint MUST verify the caller's authenticated session and role on the server before returning data or performing mutations.
+- Protected endpoints MUST return consistent status codes:
+  - `401 Unauthorized` when the request is unauthenticated (missing/invalid/expired session).
+  - `403 Forbidden` when the caller is authenticated but lacks the required role.
+- Never trust client-supplied role, `isAdmin`, or similar state. Roles are derived from the server-side session/identity only.
+- Object-level access (IDOR) MUST be checked per resource: a caller may only read or mutate records they own or are authorized to access, regardless of what the client UI displays.
+- Regression tests MUST cover forged client-state attempts (e.g. tampered `isAdmin`/role in local storage or request payloads) and IDOR attempts against admin and user-scoped resources.
+
+### 🔐 Authentication token storage
+
+Authentication bearer tokens must never be persisted in `localStorage` or any other JavaScript-readable storage, because any XSS vulnerability would then expose long-lived credentials. The hardened design is:
+
+- **Session transport**: the backend issues the session as an `HttpOnly`, `Secure`, `SameSite=Lax` cookie. The frontend never reads or writes the token; `src/contexts/AuthContext.tsx` only tracks the derived user/loading state and calls the API with `credentials: 'include'`.
+- **CSRF protection**: cookie-authenticated state-changing requests (POST/PUT/PATCH/DELETE) must send a CSRF token via the `X-CSRF-Token` header. The token is issued in a non-`HttpOnly` `csrf_token` cookie (or a `/auth/csrf` endpoint) and echoed back by the client; the backend rejects requests whose header does not match the session-bound value.
+- **Logout**: clears the session cookie server-side and resets the in-memory auth state; no token material is retained client-side.
+- **Migration**: any legacy `localStorage` token keys are removed on load so existing sessions are re-established through the cookie flow.
+
+When changing authentication, keep the `AuthContext` public surface (`login`, `logout`, `user`, loading/empty states) stable so consumers are unaffected, and add regression coverage for success, unauthenticated, and CSRF-failure paths.
 
 ### 🔎 Emergency QR scan analytics privacy
 
 Emergency scan events are intentionally designed as low-risk telemetry. The frontend sends only a minimal device class for trend analysis and, when a user has explicitly consented, a coarse region or country code; it never includes raw IP addresses, exact coordinates, phone numbers, contact names, or other personal identifiers. Analytics records are limited to a short retention window to reduce long-term tracking risk.
 
-**For Users:**
-- Keep your software updated
-- Use strong passwords
-- Enable two-factor authentication
-- Don't share private keys
-- Verify QR codes before scanning
+## Content Security Policy (CSP)
 
-Thank you for helping keep PetChain secure! 🔐
+The frontend ships a least-privilege Content Security Policy emitted as an HTTP response header from `next.config.ts`. The policy is intentionally strict: it avoids wildcard (`*`) sources and only allows the specific origins required by the Stellar wallet integration, PWA/service-worker features, and first-party assets. `src/pages/_document.tsx` does **not** declare a `<meta http-equiv="Content-Security-Policy">` tag, so the response header is the single source of truth and cannot be weakened by a conflicting meta policy.
+
+### Directive rationale
+
+| Directive | Value (summary) | Why |
+| --------- | --------------- | --- |
+| `default-src` | `'self'` | Deny-by-default for any resource type not listed below. |
+| `script-src` | `'self'` (+ `'unsafe-inline'` only where Next.js requires it) | First-party bundles only; no third-party script CDNs. |
+| `style-src` | `'self' 'unsafe-inline'` | Next.js and component libraries inject inline styles at runtime. |
+| `img-src` | `'self' data: blob:` | Local assets, inline data URIs, and user-uploaded previews via `blob:`. |
+| `font-src` | `'self' data:` | Self-hosted fonts and inlined font data. |
+| `connect-src` | `'self'` + Stellar Horizon/Soroban RPC origins | Wallet balance, transaction submission, and contract calls. |
+| `frame-src` | Stellar wallet provider origins | Wallet connect flows that render in an iframe. |
+| `worker-src` | `'self' blob:` | PWA service worker registration and blob-based workers. |
+| `manifest-src` | `'self'` | PWA web app manifest. |
+| `frame-ancestors` | `'none'` | Prevent clickjacking of wallet and upload flows. |
+| `object-src` | `'none'` | Disallow legacy plugin content. |
+| `base-uri` | `'self'` | Prevent `<base>` tag hijacking. |
+| `form-action` | `'self'` | Restrict where forms can submit. |
+
+### Required origins
+
+- **Stellar Horizon / Soroban RPC**: the public network endpoints used by the app (e.g. `https://horizon.stellar.org`, `https://soroban-testnet.stellar.org`). Add any additional network you support to `connect-src`.
+- **Wallet providers**: only the specific wallet SDK origins that render connect UI in an iframe belong in `frame-src`. Do not add broad `https://*` entries.
+
+### Extending the policy
+
+When adding a new integration:
+
+1. Identify the exact origin(s) the feature needs — never use `*` or scheme-only wildcards.
+2. Add the origin to the narrowest matching directive (`connect-src` for XHR/fetch/WebSocket, `frame-src` for iframes, `img-src` for images, etc.).
+3. Update the table above and add a regression test asserting the header contains the new origin and still omits wildcards.
+4. Verify the PWA service worker still registers and the Stellar wallet connect flow still works in a browser before merging.
+
+## CSRF defenses for cookie-authenticated state changes
+
+Because authentication cookies are `Secure`/`SameSite`-scoped, every state-changing request (`POST`, `PUT`, `PATCH`, `DELETE`) that relies on cookie auth must also be protected against cross-site request forgery. The frontend enforces this in `s

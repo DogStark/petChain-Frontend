@@ -67,12 +67,28 @@ interface SearchResultData {
 
 type SearchType = 'pets' | 'vets' | 'medical-records' | 'emergency-services' | 'global';
 
+type RecordTypeFilter = 'all' | 'pets' | 'vets' | 'medical-records' | 'emergency-services';
+
+interface RecordTypeFilterOption {
+  value: RecordTypeFilter;
+  label: string;
+}
+
+const RECORD_TYPE_FILTERS: RecordTypeFilterOption[] = [
+  { value: 'all', label: 'All' },
+  { value: 'pets', label: 'Pets' },
+  { value: 'vets', label: 'Vets' },
+  { value: 'medical-records', label: 'Medical Records' },
+  { value: 'emergency-services', label: 'Emergency Services' },
+];
+
 export default function SearchPage() {
   const [searchType, setSearchType] = useState<SearchType>('global');
   const [searchResults, setSearchResults] = useState<SearchResultData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [currentQuery, setCurrentQuery] = useState('');
   const [currentFilters, setCurrentFilters] = useState<SearchFilters>({});
+  const [recordTypeFilter, setRecordTypeFilter] = useState<RecordTypeFilter>('all');
   // Track the latest in-flight request so stale responses are discarded
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -125,6 +141,62 @@ export default function SearchPage() {
 
   const handlePageChange = (page: number) => {
     handleSearch(currentQuery, currentFilters, page);
+  };
+
+  const getRecordTypeCount = (type: RecordTypeFilter): number => {
+    if (!searchResults) return 0;
+    switch (type) {
+      case 'pets':
+        return searchResults.pets?.total ?? 0;
+      case 'vets':
+        return searchResults.vets?.total ?? 0;
+      case 'medical-records':
+        return searchResults.medicalRecords?.total ?? 0;
+      case 'emergency-services':
+        return searchResults.emergencyServices?.total ?? 0;
+      case 'all':
+      default:
+        return searchResults.total ?? 0;
+    }
+  };
+
+  const renderRecordTypeFilters = () => {
+    if (!searchResults) return null;
+
+    return (
+      <div
+        role="group"
+        aria-label="Filter results by record type"
+        className="flex flex-wrap gap-2 mb-4"
+      >
+        {RECORD_TYPE_FILTERS.map((option) => {
+          const isActive = recordTypeFilter === option.value;
+          const count = getRecordTypeCount(option.value);
+          return (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={isActive}
+              onClick={() => setRecordTypeFilter(option.value)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-full border transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 ${
+                isActive
+                  ? 'bg-blue-600 text-white border-blue-600'
+                  : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+              }`}
+            >
+              <span>{option.label}</span>
+              <span
+                className={`px-1.5 py-0.5 text-xs rounded-full ${
+                  isActive ? 'bg-blue-500 text-white' : 'bg-gray-100 text-gray-600'
+                }`}
+              >
+                {count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    );
   };
 
   const renderPetCard = (pet: Pet) => (
@@ -233,177 +305,113 @@ export default function SearchPage() {
       (searchResults.emergencyServices?.results?.length ?? 0) > 0;
 
     if (!hasResults) {
-      return (
-        <SearchEmptyState message="No results found across pets, vets, medical records, or emergency services" />
-      );
+      return <SearchEmptyState query={currentQuery} />;
     }
 
+    const showPets = recordTypeFilter === 'all' || recordTypeFilter === 'pets';
+    const showVets = recordTypeFilter === 'all' || recordTypeFilter === 'vets';
+    const showMedicalRecords =
+      recordTypeFilter === 'all' || recordTypeFilter === 'medical-records';
+    const showEmergencyServices =
+      recordTypeFilter === 'all' || recordTypeFilter === 'emergency-services';
+
     return (
-      <div className="space-y-8">
-        {searchResults.pets?.results && searchResults.pets.results.length > 0 && (
-          <div>
-            <h2 className="text-xl font-bold mb-4">Pets ({searchResults.pets.total})</h2>
-            <div className="space-y-3">
-              {searchResults.pets.results.map((pet: Pet) => (
-                <div key={pet.id}>{renderPetCard(pet)}</div>
-              ))}
+      <div className="space-y-6">
+        {renderRecordTypeFilters()}
+        {showPets && (searchResults.pets?.results?.length ?? 0) > 0 && (
+          <section>
+            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+              Pets ({searchResults.pets?.total ?? 0})
+            </h2>
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {searchResults.pets?.results.map(renderPetCard)}
             </div>
-          </div>
+          </section>
         )}
-
-        {searchResults.vets?.results && searchResults.vets.results.length > 0 && (
-          <div>
-            <h2 className="text-xl font-bold mb-4">Vets ({searchResults.vets.total})</h2>
-            <div className="space-y-3">
-              {searchResults.vets.results.map((vet: Vet) => (
-                <div key={vet.id}>{renderVetCard(vet)}</div>
-              ))}
+        {showVets && (searchResults.vets?.results?.length ?? 0) > 0 && (
+          <section>
+            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+              Vets ({searchResults.vets?.total ?? 0})
+            </h2>
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {searchResults.vets?.results.map(renderVetCard)}
             </div>
-          </div>
+          </section>
         )}
-
-        {searchResults.medicalRecords?.results &&
-          searchResults.medicalRecords.results.length > 0 && (
-            <div>
-              <h2 className="text-xl font-bold mb-4">
-                Medical Records ({searchResults.medicalRecords.total})
-              </h2>
-              <div className="space-y-3">
-                {searchResults.medicalRecords.results.map((record: MedicalRecord) => (
-                  <div key={record.id}>{renderMedicalRecordCard(record)}</div>
-                ))}
-              </div>
+        {showMedicalRecords && (searchResults.medicalRecords?.results?.length ?? 0) > 0 && (
+          <section>
+            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+              Medical Records ({searchResults.medicalRecords?.total ?? 0})
+            </h2>
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {searchResults.medicalRecords?.results.map(renderMedicalRecordCard)}
             </div>
-          )}
-
-        {searchResults.emergencyServices?.results &&
-          searchResults.emergencyServices.results.length > 0 && (
-            <div>
-              <h2 className="text-xl font-bold mb-4">
-                Emergency Services ({searchResults.emergencyServices.total})
+          </section>
+        )}
+        {showEmergencyServices &&
+          (searchResults.emergencyServices?.results?.length ?? 0) > 0 && (
+            <section>
+              <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                Emergency Services ({searchResults.emergencyServices?.total ?? 0})
               </h2>
-              <div className="space-y-3">
-                {searchResults.emergencyServices.results.map((service: EmergencyService) => (
-                  <div key={service.id}>{renderEmergencyServiceCard(service)}</div>
-                ))}
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {searchResults.emergencyServices?.results.map(renderEmergencyServiceCard)}
               </div>
-            </div>
+            </section>
           )}
       </div>
     );
   };
 
-  const getRenderer = (): ((
-    item: Pet | Vet | MedicalRecord | EmergencyService
-  ) => React.ReactNode) => {
-    switch (searchType) {
-      case 'pets':
-        return (item) => renderPetCard(item as Pet);
-      case 'vets':
-        return (item) => renderVetCard(item as Vet);
-      case 'medical-records':
-        return (item) => renderMedicalRecordCard(item as MedicalRecord);
-      case 'emergency-services':
-        return (item) => renderEmergencyServiceCard(item as EmergencyService);
-      default:
-        return () => null;
-    }
-  };
-
   return (
     <div className="min-h-screen bg-gray-50 py-8">
-      <div className="max-w-6xl mx-auto px-4">
-        {/* Header */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="mb-8">
-          <h1 className="text-4xl font-bold text-gray-900 mb-2">Search PetChain</h1>
-          <p className="text-gray-600">Find pets, vets, medical records, and emergency services</p>
+          <h1 className="text-3xl font-bold text-gray-900 mb-2">Search</h1>
+          <p className="text-gray-600">
+            Find pets, vets, medical records, and emergency services
+          </p>
         </div>
 
-        {/* Search Type Tabs */}
-        <div className="mb-6">
-          <div className="flex gap-2 overflow--auto pb-2">
-            {[
-              { value: 'global', label: 'All' },
-              { value: 'pets', label: 'Pets' },
-              { value: 'vets', label: 'Vets' },
-              { value: 'medical-records', label: 'Medical Records' },
-              { value: 'emergency-services', label: 'Emergency' },
-            ].map((tab) => (
-              <button
-                key={tab.value}
-                onClick={() => {
-                  setSearchType(tab.value as SearchType);
-                  setSearchResults(null);
-                  // Cancel any in-flight search for the previous type
-                  if (abortControllerRef.current) {
-                    abortControllerRef.current.abort();
-                    abortControllerRef.current = null;
-                  }
-                }}
-                className={`px-6 py-2 font-semibold rounded-lg whitespace-nowrap transition-colors ${
-                  searchType === tab.value
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-200'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
+        <SearchBar
+          onSearch={handleSearch}
+          searchType={searchType}
+          onSearchTypeChange={setSearchType}
+          isLoading={isLoading}
+        />
 
-        {/* Search Bar */}
-        <div className="mb-8">
-          <SearchBar
-            onSearch={handleSearch}
-            placeholder={`Search ${searchType === 'global' ? 'everything' : searchType}...`}
-            showFilters={true}
-            searchType={searchType}
-          />
-        </div>
+        <div className="mt-8">
+          {isLoading && (
+            <div className="text-center py-12">
+              <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+              <p className="mt-2 text-gray-600">Searching...</p>
+            </div>
+          )}
 
-        {/* Results */}
-        <div className="bg-white rounded-lg shadow-sm p-6">
-          {searchType === 'global' ? (
-            isLoading ? (
-              <div className="flex justify-center items-center py-12">
-                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
-              </div>
-            ) : searchResults ? (
-              renderGlobalResults()
-            ) : (
-              <div className="text-center py-12 text-gray-500">
-                <svg
-                  className="mx-auto h-16 w-16 text-gray-400 mb-4"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                  />
-                </svg>
-                <p className="text-lg">Start searching to see results</p>
-              </div>
-            )
-          ) : (
-            <SearchResults<any>
-              results={searchResults?.results || []}
-              total={searchResults?.total || 0}
-              page={searchResults?.page || 1}
-              limit={searchResults?.limit || 10}
-              totalPages={searchResults?.totalPages || 0}
-              searchTime={searchResults?.searchTime || 0}
-              isLoading={isLoading}
-              onPageChange={handlePageChange}
-              renderItem={getRenderer()}
-              emptyMessage={
-                searchResults ? `No ${searchType} found` : 'Start searching to see results'
-              }
-            />
+          {!isLoading && searchResults && (
+            <>
+              {searchType === 'global' ? (
+                renderGlobalResults()
+              ) : (
+                <SearchResults
+                  results={searchResults.results}
+                  total={searchResults.total}
+                  page={searchResults.page}
+                  limit={searchResults.limit}
+                  totalPages={searchResults.totalPages}
+                  searchTime={searchResults.searchTime}
+                  searchType={searchType}
+                  query={currentQuery}
+                  onPageChange={handlePageChange}
+                />
+              )}
+            </>
+          )}
+
+          {!isLoading && !searchResults && (
+            <div className="text-center py-12 text-gray-500">
+              Enter a search term to find pets, vets, medical records, and emergency services
+            </div>
           )}
         </div>
       </div>

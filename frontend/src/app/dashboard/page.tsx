@@ -1,369 +1,405 @@
-"use client";
+'use client';
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { useAuth } from "@/context/AuthContext";
-import { useToast } from "@/components/ui/Toast";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  CalendarDays,
-  FileText,
-  HeartPulse,
-  PawPrint,
-  Settings2,
-  Stethoscope,
-  Syringe,
-  ArrowUp,
-  ArrowDown,
-  Eye,
-  EyeOff,
-  RotateCcw,
-} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 
-interface DashboardCard {
+const TOUR_STORAGE_KEY = 'pawchain_onboarding_tour_v1';
+const PET_VISIBILITY_STORAGE_KEY = 'pawchain_pet_visibility_v1';
+
+interface TourStep {
   id: string;
   title: string;
   description: string;
   href: string;
-  icon: React.ComponentType<{ className?: string }>;
+  optional?: boolean;
 }
 
-const DEFAULT_CARDS: DashboardCard[] = [
+const TOUR_STEPS: TourStep[] = [
   {
-    id: "pets",
-    title: "My Pets",
-    description: "View and manage your registered pets.",
-    href: "/pets",
-    icon: PawPrint,
+    id: 'add-pet',
+    title: 'Add your first pet',
+    description: 'Create a profile for your pet so their health records stay in one place.',
+    href: '/pets/new',
   },
   {
-    id: "appointments",
-    title: "Appointments",
-    description: "Upcoming visits and care agenda.",
-    href: "/appointments",
-    icon: CalendarDays,
+    id: 'upload-photo',
+    title: 'Upload a photo',
+    description: 'Add a clear photo so your pet is easy to recognize.',
+    href: '/pets',
   },
   {
-    id: "medical-records",
-    title: "Medical Records",
-    description: "Review and draft medical records.",
-    href: "/medical-records",
-    icon: FileText,
+    id: 'add-vaccination',
+    title: 'Add a vaccination',
+    description: 'Record your pet’s vaccinations to keep their history up to date.',
+    href: '/vaccinations/new',
   },
   {
-    id: "vaccinations",
-    title: "Vaccinations",
-    description: "Track vaccination history and due dates.",
-    href: "/vaccinations",
-    icon: Syringe,
+    id: 'qr-tag',
+    title: 'Set up a QR tag',
+    description: 'Generate a QR tag so anyone who finds your pet can contact you.',
+    href: '/qr-tags',
   },
   {
-    id: "health",
-    title: "Health Overview",
-    description: "Monitor health metrics across your pets.",
-    href: "/health",
-    icon: HeartPulse,
-  },
-  {
-    id: "vets",
-    title: "Find a Vet",
-    description: "Locate trusted veterinary professionals.",
-    href: "/vets",
-    icon: Stethoscope,
+    id: 'link-wallet',
+    title: 'Link your wallet',
+    description: 'Optionally connect a wallet to store your pet’s records on-chain.',
+    href: '/wallet',
+    optional: true,
   },
 ];
 
-const STORAGE_PREFIX = "petchain.dashboard.layout";
-
-interface SavedLayout {
-  order: string[];
-  hidden: string[];
+interface TourState {
+  completed: boolean;
+  stepIndex: number;
 }
 
-function storageKey(accountId: string | undefined): string {
-  return `${STORAGE_PREFIX}:${accountId ?? "anonymous"}`;
+interface CareEvent {
+  id: string;
+  petId: string;
+  petName: string;
+  title: string;
+  dueDate: string;
+  href: string;
 }
 
-function loadLayout(accountId: string | undefined): SavedLayout | null {
-  if (typeof window === "undefined") return null;
+interface PetVisibility {
+  hiddenPetIds?: string[];
+}
+
+function readTourState(): TourState {
+  if (typeof window === 'undefined') {
+    return { completed: false, stepIndex: 0 };
+  }
   try {
-    const raw = window.localStorage.getItem(storageKey(accountId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<SavedLayout>;
-    if (!Array.isArray(parsed.order) || !Array.isArray(parsed.hidden)) {
-      return null;
-    }
+    const raw = window.localStorage.getItem(TOUR_STORAGE_KEY);
+    if (!raw) return { completed: false, stepIndex: 0 };
+    const parsed = JSON.parse(raw) as Partial<TourState>;
     return {
-      order: parsed.order.filter((id): id is string => typeof id === "string"),
-      hidden: parsed.hidden.filter((id): id is string => typeof id === "string"),
+      completed: Boolean(parsed.completed),
+      stepIndex: typeof parsed.stepIndex === 'number' ? parsed.stepIndex : 0,
     };
   } catch {
-    return null;
+    return { completed: false, stepIndex: 0 };
   }
 }
 
-function saveLayout(accountId: string | undefined, layout: SavedLayout): void {
-  if (typeof window === "undefined") return;
+function writeTourState(state: TourState) {
+  if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(storageKey(accountId), JSON.stringify(layout));
+    window.localStorage.setItem(TOUR_STORAGE_KEY, JSON.stringify(state));
   } catch {
-    // Storage may be unavailable (private mode, quota); layout stays in memory.
+    // Ignore storage failures (private mode, quota, etc.)
   }
 }
 
-/**
- * Reconcile a saved layout against the currently available cards.
- * Unknown saved ids are dropped and any card missing from the saved order
- * is appended in its default position, so a removed card restores the
- * default layout instead of leaving a gap.
- */
-function reconcileLayout(
-  saved: SavedLayout | null,
-  available: DashboardCard[],
-): { order: string[]; hidden: string[] } {
-  const availableIds = new Set(available.map((card) => card.id));
-  const defaultOrder = available.map((card) => card.id);
-
-  if (!saved) {
-    return { order: defaultOrder, hidden: [] };
+function readHiddenPetIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(PET_VISIBILITY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as PetVisibility;
+    return Array.isArray(parsed.hiddenPetIds) ? parsed.hiddenPetIds : [];
+  } catch {
+    return [];
   }
+}
 
-  const seen = new Set<string>();
-  const order: string[] = [];
-  for (const id of saved.order) {
-    if (availableIds.has(id) && !seen.has(id)) {
-      order.push(id);
-      seen.add(id);
-    }
-  }
-  for (const id of defaultOrder) {
-    if (!seen.has(id)) {
-      order.push(id);
-      seen.add(id);
-    }
-  }
+function startOfDay(date: Date): Date {
+  const copy = new Date(date);
+  copy.setHours(0, 0, 0, 0);
+  return copy;
+}
 
-  const hidden = saved.hidden.filter((id) => availableIds.has(id));
-  return { order, hidden };
+function addDays(date: Date, days: number): Date {
+  const copy = new Date(date);
+  copy.setDate(copy.getDate() + days);
+  return copy;
 }
 
 export default function DashboardPage() {
-  const { user, isLoading: authLoading } = useAuth();
-  const { toast } = useToast();
-
-  const [layout, setLayout] = useState<{ order: string[]; hidden: string[] }>({
-    order: DEFAULT_CARDS.map((card) => card.id),
-    hidden: [],
-  });
-  const [editing, setEditing] = useState(false);
-  const [hydrated, setHydrated] = useState(false);
-
-  const accountId = user?.id;
+  const [tourOpen, setTourOpen] = useState(false);
+  const [stepIndex, setStepIndex] = useState(0);
+  const [completed, setCompleted] = useState(false);
+  const [careEvents, setCareEvents] = useState<CareEvent[]>([]);
+  const [hiddenPetIds, setHiddenPetIds] = useState<string[]>([]);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (authLoading) return;
-    const saved = loadLayout(accountId);
-    setLayout(reconcileLayout(saved, DEFAULT_CARDS));
-    setHydrated(true);
-  }, [accountId, authLoading]);
-
-  const persist = useCallback(
-    (next: { order: string[]; hidden: string[] }) => {
-      setLayout(next);
-      saveLayout(accountId, next);
-    },
-    [accountId],
-  );
-
-  const moveCard = useCallback(
-    (id: string, direction: -1 | 1) => {
-      setLayout((current) => {
-        const index = current.order.indexOf(id);
-        const target = index + direction;
-        if (index === -1 || target < 0 || target >= current.order.length) {
-          return current;
-        }
-        const order = [...current.order];
-        [order[index], order[target]] = [order[target], order[index]];
-        const next = { ...current, order };
-        saveLayout(accountId, next);
-        return next;
-      });
-    },
-    [accountId],
-  );
-
-  const toggleCard = useCallback(
-    (id: string) => {
-      setLayout((current) => {
-        const hidden = current.hidden.includes(id)
-          ? current.hidden.filter((hiddenId) => hiddenId !== id)
-          : [...current.hidden, id];
-        const next = { ...current, hidden };
-        saveLayout(accountId, next);
-        return next;
-      });
-    },
-    [accountId],
-  );
-
-  const resetLayout = useCallback(() => {
-    const next = { order: DEFAULT_CARDS.map((card) => card.id), hidden: [] };
-    persist(next);
-    toast({ title: "Dashboard layout reset", description: "Default cards restored." });
-  }, [persist, toast]);
-
-  const cardsById = useMemo(() => {
-    const map = new Map<string, DashboardCard>();
-    for (const card of DEFAULT_CARDS) map.set(card.id, card);
-    return map;
+    const state = readTourState();
+    setCompleted(state.completed);
+    setStepIndex(Math.min(state.stepIndex, TOUR_STEPS.length - 1));
+    if (!state.completed) {
+      setTourOpen(true);
+    }
   }, []);
 
-  const visibleCards = useMemo(
-    () =>
-      layout.order
-        .filter((id) => !layout.hidden.includes(id))
-        .map((id) => cardsById.get(id))
-        .filter((card): card is DashboardCard => Boolean(card)),
-    [layout, cardsById],
+  useEffect(() => {
+    setHiddenPetIds(readHiddenPetIds());
+    let cancelled = false;
+    const loadEvents = async () => {
+      try {
+        const response = await fetch('/api/care-events');
+        if (!response.ok) return;
+        const data = (await response.json()) as CareEvent[];
+        if (!cancelled && Array.isArray(data)) {
+          setCareEvents(data);
+        }
+      } catch {
+        // Ignore fetch failures; widget falls back to empty state.
+      }
+    };
+    void loadEvents();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const currentStep = TOUR_STEPS[stepIndex];
+
+  const persist = useCallback((next: TourState) => {
+    writeTourState(next);
+    setCompleted(next.completed);
+    setStepIndex(next.stepIndex);
+  }, []);
+
+  const closeTour = useCallback(
+    (markCompleted: boolean) => {
+      setTourOpen(false);
+      persist({ completed: markCompleted, stepIndex: markCompleted ? 0 : stepIndex });
+    },
+    [persist, stepIndex],
   );
 
-  if (authLoading || !hydrated) {
+  const goNext = useCallback(() => {
+    if (stepIndex >= TOUR_STEPS.length - 1) {
+      closeTour(true);
+      return;
+    }
+    const nextIndex = stepIndex + 1;
+    persist({ completed: false, stepIndex: nextIndex });
+  }, [closeTour, persist, stepIndex]);
+
+  const goBack = useCallback(() => {
+    if (stepIndex <= 0) return;
+    const prevIndex = stepIndex - 1;
+    persist({ completed: false, stepIndex: prevIndex });
+  }, [persist, stepIndex]);
+
+  const resumeTour = useCallback(() => {
+    const state = readTourState();
+    const startIndex = state.completed ? 0 : Math.min(state.stepIndex, TOUR_STEPS.length - 1);
+    setStepIndex(startIndex);
+    setTourOpen(true);
+  }, []);
+
+  useEffect(() => {
+    if (!tourOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeTour(false);
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        goNext();
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        goBack();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    dialogRef.current?.focus();
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tourOpen, closeTour, goNext, goBack]);
+
+  const progressLabel = useMemo(
+    () => `Step ${stepIndex + 1} of ${TOUR_STEPS.length}`,
+    [stepIndex],
+  );
+
+  const workload = useMemo(() => {
+    const hidden = new Set(hiddenPetIds);
+    const today = startOfDay(new Date());
+    const weekEnd = addDays(today, 7);
+    const overdue: CareEvent[] = [];
+    const dueToday: CareEvent[] = [];
+    const upcoming: CareEvent[] = [];
+
+    for (const event of careEvents) {
+      if (hidden.has(event.petId)) continue;
+      const due = startOfDay(new Date(event.dueDate));
+      if (Number.isNaN(due.getTime())) continue;
+      if (due < today) {
+        overdue.push(event);
+      } else if (due.getTime() === today.getTime()) {
+        dueToday.push(event);
+      } else if (due <= weekEnd) {
+        upcoming.push(event);
+      }
+    }
+
+    const byDate = (a: CareEvent, b: CareEvent) =>
+      new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime();
+    overdue.sort(byDate);
+    dueToday.sort(byDate);
+    upcoming.sort(byDate);
+
+    return { overdue, dueToday, upcoming };
+  }, [careEvents, hiddenPetIds]);
+
+  const hasWorkload =
+    workload.overdue.length > 0 ||
+    workload.dueToday.length > 0 ||
+    workload.upcoming.length > 0;
+
+  const renderEventGroup = (label: string, events: CareEvent[], tone: string) => {
+    if (events.length === 0) return null;
     return (
-      <div className="container mx-auto space-y-4 p-6">
-        <Skeleton className="h-8 w-48" />
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, index) => (
-            <Skeleton key={index} className="h-32 w-full" />
+      <div className="mt-4">
+        <h3 className={`text-sm font-medium ${tone}`}>{label}</h3>
+        <ul className="mt-2 divide-y rounded-md border">
+          {events.map((event) => (
+            <li key={event.id}>
+              <Link
+                href={event.href}
+                className="flex items-center justify-between px-3 py-2 text-sm hover:bg-gray-50"
+              >
+                <span>
+                  <span className="font-medium">{event.petName}</span> · {event.title}
+                </span>
+                <span className="text-gray-500">
+                  {new Date(event.dueDate).toLocaleDateString()}
+                </span>
+              </Link>
+            </li>
           ))}
-        </div>
+        </ul>
       </div>
     );
-  }
+  };
 
   return (
-    <div className="container mx-auto space-y-6 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Dashboard</h1>
-          <p className="text-sm text-muted-foreground">
-            {user?.name ? `Welcome back, ${user.name}.` : "Welcome back."}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          {editing && (
-            <Button variant="outline" onClick={resetLayout}>
-              <RotateCcw className="mr-2 h-4 w-4" aria-hidden="true" />
-              Reset layout
-            </Button>
-          )}
-          <Button
-            variant={editing ? "default" : "outline"}
-            onClick={() => setEditing((value) => !value)}
-            aria-pressed={editing}
-          >
-            <Settings2 className="mr-2 h-4 w-4" aria-hidden="true" />
-            {editing ? "Done" : "Edit layout"}
-          </Button>
-        </div>
+    <main className="mx-auto max-w-5xl px-4 py-8">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-semibold">Dashboard</h1>
+        <details className="relative">
+          <summary className="cursor-pointer rounded-md border px-3 py-1.5 text-sm">
+            Help
+          </summary>
+          <div className="absolute right-0 z-20 mt-2 w-56 rounded-md border bg-white p-2 shadow-lg">
+            <button
+              type="button"
+              onClick={resumeTour}
+              className="w-full rounded px-3 py-2 text-left text-sm hover:bg-gray-100"
+            >
+              {completed ? 'Replay onboarding tour' : 'Resume onboarding tour'}
+            </button>
+          </div>
+        </details>
       </div>
 
-      {editing && (
-        <section
-          aria-label="Customize dashboard cards"
-          className="rounded-lg border bg-muted/30 p-4"
-        >
-          <h2 className="mb-3 text-sm font-medium">Choose cards and order</h2>
-          <ul className="space-y-2">
-            {layout.order.map((id, index) => {
-              const card = cardsById.get(id);
-              if (!card) return null;
-              const Icon = card.icon;
-              const isHidden = layout.hidden.includes(id);
-              return (
-                <li
-                  key={id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-background px-3 py-2"
-                >
-                  <span className="flex items-center gap-2 text-sm">
-                    <Icon className="h-4 w-4" aria-hidden="true" />
-                    {card.title}
-                    {isHidden && (
-                      <span className="text-xs text-muted-foreground">(hidden)</span>
-                    )}
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => moveCard(id, -1)}
-                      disabled={index === 0}
-                      aria-label={`Move ${card.title} up`}
-                    >
-                      <ArrowUp className="h-4 w-4" aria-hidden="true" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => moveCard(id, 1)}
-                      disabled={index === layout.order.length - 1}
-                      aria-label={`Move ${card.title} down`}
-                    >
-                      <ArrowDown className="h-4 w-4" aria-hidden="true" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => toggleCard(id)}
-                      aria-pressed={!isHidden}
-                      aria-label={
-                        isHidden ? `Show ${card.title}` : `Hide ${card.title}`
-                      }
-                    >
-                      {isHidden ? (
-                        <EyeOff className="h-4 w-4" aria-hidden="true" />
-                      ) : (
-                        <Eye className="h-4 w-4" aria-hidden="true" />
-                      )}
-                    </Button>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
+      <section className="mt-6 grid gap-4 sm:grid-cols-2">
+        <Link href="/pets/new" className="rounded-lg border p-4 hover:bg-gray-50">
+          <h2 className="font-medium">Add a pet</h2>
+          <p className="text-sm text-gray-600">Create your first pet profile.</p>
+        </Link>
+        <Link href="/vaccinations/new" className="rounded-lg border p-4 hover:bg-gray-50">
+          <h2 className="font-medium">Add a vaccination</h2>
+          <p className="text-sm text-gray-600">Keep vaccination records current.</p>
+        </Link>
+        <Link href="/qr-tags" className="rounded-lg border p-4 hover:bg-gray-50">
+          <h2 className="font-medium">QR tags</h2>
+          <p className="text-sm text-gray-600">Set up a scannable tag for your pet.</p>
+        </Link>
+        <Link href="/wallet" className="rounded-lg border p-4 hover:bg-gray-50">
+          <h2 className="font-medium">Wallet</h2>
+          <p className="text-sm text-gray-600">Optionally link a wallet.</p>
+        </Link>
+      </section>
 
-      {visibleCards.length === 0 ? (
-        <div className="rounded-lg border border-dashed p-8 text-center">
-          <p className="text-sm text-muted-foreground">
-            All cards are hidden. Use “Edit layout” to show some cards again.
+      <section className="mt-6 rounded-lg border p-4">
+        <h2 className="font-medium">Care workload</h2>
+        <p className="text-sm text-gray-600">
+          Upcoming care tasks across all your pets.
+        </p>
+        {hasWorkload ? (
+          <>
+            {renderEventGroup('Overdue', workload.overdue, 'text-red-600')}
+            {renderEventGroup('Due today', workload.dueToday, 'text-amber-600')}
+            {renderEventGroup('Upcoming (next 7 days)', workload.upcoming, 'text-blue-600')}
+          </>
+        ) : (
+          <p className="mt-4 text-sm text-gray-500">
+            Nothing is due right now. You’re all caught up!
           </p>
-        </div>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {visibleCards.map((card) => {
-            const Icon = card.icon;
-            return (
-              <Link key={card.id} href={card.href} className="block">
-                <Card className="h-full transition-shadow hover:shadow-md">
-                  <CardHeader className="flex flex-row items-center gap-2 space-y-0">
-                    <Icon className="h-5 w-5 text-primary" aria-hidden="true" />
-                    <CardTitle className="text-base">{card.title}</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="text-sm text-muted-foreground">
-                      {card.description}
-                    </p>
-                  </CardContent>
-                </Card>
+        )}
+      </section>
+
+      {tourOpen && currentStep && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeTour(false);
+          }}
+        >
+          <div
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="onboarding-tour-title"
+            aria-describedby="onboarding-tour-description"
+            tabIndex={-1}
+            className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl outline-none"
+          >
+            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
+              {progressLabel}
+              {currentStep.optional ? ' · Optional' : ''}
+            </p>
+            <h2 id="onboarding-tour-title" className="mt-2 text-lg font-semibold">
+              {currentStep.title}
+            </h2>
+            <p id="onboarding-tour-description" className="mt-2 text-sm text-gray-600">
+              {currentStep.description}
+            </p>
+
+            <div className="mt-4">
+              <Link
+                href={currentStep.href}
+                className="text-sm font-medium text-blue-600 underline"
+              >
+                Go to this step
               </Link>
-            );
-          })}
+            </div>
+
+            <div className="mt-6 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => closeTour(false)}
+                className="text-sm text-gray-500 hover:text-gray-700"
+              >
+                Skip tour
+              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={goBack}
+                  disabled={stepIndex === 0}
+                  className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
+                >
+                  Back
+                </button>
+                <button
+                  type="button"
+                  onClick={goNext}
+                  className="rounded-md bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700"
+                >
+                  {stepIndex >= TOUR_STEPS.length - 1 ? 'Finish' : 'Next'}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
-    </div>
+    </main>
   );
 }

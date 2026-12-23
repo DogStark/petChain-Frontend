@@ -6,6 +6,7 @@ import {
   Droplets, Stethoscope, Bone, FlaskConical,
 } from 'lucide-react';
 import { SkeletonLine } from '@/components/Skeleton';
+import ReferenceRangeBar, { isRenderableRange } from './ReferenceRangeBar';
 
 type SortKey = 'date' | 'name' | 'status';
 type SortDir = 'asc' | 'desc';
@@ -281,6 +282,9 @@ export default function ResultList({
                 </div>
               </div>
             </div>
+            {typeof result.value === 'number' && isRenderableRange(result.value, result.referenceRange) && (
+              <ReferenceRangeBar value={result.value} referenceRange={result.referenceRange} />
+            )}
             {isExpanded && <ResultDetailPanel result={result} />}
           </div>
         );
@@ -293,7 +297,7 @@ export default function ResultList({
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             className="flex items-center gap-1 px-3 py-1.5 text-sm rounded-full border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
-            <ChevronLeft className="w-4 h-4" /> Previous
+            <ChevronLeft className="w-4 h-4 rtl-flip" /> Previous
           </button>
           <span className="text-sm text-gray-500">Page {page} of {totalPages}</span>
           <button
@@ -301,7 +305,7 @@ export default function ResultList({
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             className="flex items-center gap-1 px-3 py-1.5 text-sm rounded-full border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
-            Next <ChevronRight className="w-4 h-4" />
+            Next <ChevronRight className="w-4 h-4 rtl-flip" />
           </button>
         </div>
       )}

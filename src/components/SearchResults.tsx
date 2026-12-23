@@ -20,7 +20,13 @@ export function SearchEmptyState({ message = 'No results found' }: { message?: s
   );
 }
 
-interface SearchResultsProps<T = any> {
+export interface SearchFilterOption {
+  value: string;
+  label: string;
+  count: number;
+}
+
+interface SearchResultsProps<T = unknown> {
   results: T[];
   total: number;
   page: number;
@@ -31,9 +37,12 @@ interface SearchResultsProps<T = any> {
   onPageChange: (page: number) => void;
   renderItem: (item: T) => React.ReactNode;
   emptyMessage?: string;
+  filterOptions?: SearchFilterOption[];
+  activeFilter?: string;
+  onFilterChange?: (value: string) => void;
 }
 
-export default function SearchResults<T = any>({
+export default function SearchResults<T = unknown>({
   results,
   total,
   page,
@@ -44,6 +53,9 @@ export default function SearchResults<T = any>({
   onPageChange,
   renderItem,
   emptyMessage = 'No results found',
+  filterOptions,
+  activeFilter,
+  onFilterChange,
 }: SearchResultsProps<T>) {
   if (isLoading) {
     return (
@@ -59,6 +71,41 @@ export default function SearchResults<T = any>({
 
   return (
     <div className="space-y-4">
+      {/* Filter Chips */}
+      {filterOptions && filterOptions.length > 0 && onFilterChange && (
+        <div
+          role="group"
+          aria-label="Filter results by record type"
+          className="flex flex-wrap gap-2"
+        >
+          {filterOptions.map((option) => {
+            const isActive = activeFilter === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => onFilterChange(option.value)}
+                aria-pressed={isActive}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-full border transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 ${
+                  isActive
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+                }`}
+              >
+                <span>{option.label}</span>
+                <span
+                  className={`text-xs rounded-full px-1.5 py-0.5 ${
+                    isActive ? 'bg-blue-500 text-white' : 'bg-gray-100 text-gray-600'
+                  }`}
+                >
+                  {option.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Results Header */}
       <div className="flex justify-between items-center text-sm text-gray-600 pb-2 border-b">
         <span>

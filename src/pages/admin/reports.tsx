@@ -3,13 +3,14 @@ import Head from 'next/head';
 import { GetServerSideProps } from 'next';
 import Header from '@/components/Header';
 import ProtectedRoute from '@/components/ProtectedRoute';
-import { Printer, Calendar, Activity, DollarSign, ActivitySquare, LayoutDashboard, FileText, AlertCircle } from 'lucide-react';
+import { Printer, Calendar, Activity, DollarSign, ActivitySquare, LayoutDashboard, FileText, AlertCircle, ShieldAlert } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { analyticsAPI, UserMetrics } from '@/lib/api/analyticsAPI';
 import { userAPI, ActivityLog } from '@/lib/api/userAPI';
 import { fetchEngagementData, fetchFinancialData, fetchHealthData, fetchVaccinationData } from '@/lib/analyticsUserData';
 import { formatCurrency } from '@/utils/formatCurrency';
 import ScheduledReportsPanel from '@/components/Admin/ScheduledReportsPanel';
+import VaccinationComplianceReport from '@/components/Admin/VaccinationComplianceReport';
 
 // Import Charts with dynamic loading
 const UserEngagementChart = dynamic(() => import('@/components/analytics/UserEngagementChart'), { ssr: false });
@@ -18,6 +19,7 @@ const PetHealthChart = dynamic(() => import('@/components/analytics/PetHealthCha
 const VaccinationChart = dynamic(() => import('@/components/analytics/VaccinationChart'), { ssr: false });
 const GeoDistributionChart = dynamic(() => import('@/components/analytics/GeoDistributionChart'), { ssr: false });
 const FinancialReportChart = dynamic(() => import('@/components/analytics/FinancialReportChart'), { ssr: false });
+import type { RevenueBreakdownPoint } from '@/components/analytics/FinancialReportChart';
 
 // Mock Data for Reports
 const MOCK_API_DATA = [
@@ -37,7 +39,7 @@ const MOCK_GEO_DATA = [
     { region: 'Australia', users: 900 },
 ];
 
-type ReportTab = 'activity' | 'financial' | 'health' | 'usage' | 'scheduled' | 'templates';
+type ReportTab = 'activity' | 'financial' | 'health' | 'usage' | 'scheduled' | 'templates' | 'compliance';
 
 interface FinancialMonth {
     month: string;
@@ -45,6 +47,19 @@ interface FinancialMonth {
     expenses: number;
     profit: number;
 }
+
+const toRevenueBreakdown = (months: FinancialMonth[]): RevenueBreakdownPoint[] =>
+    months.map(({ month, revenue }) => ({
+        month,
+        subscriptions: Math.round(revenue * 0.4),
+        transactions: Math.round(revenue * 0.45),
+        services: Math.round(revenue * 0.1),
+        other: revenue - Math.round(revenue * 0.4) - Math.round(revenue * 0.45) - Math.round(revenue * 0.1),
+    }));
+
+interface EngagementPoint { date: string; activeUsers: number; newSignups: number; dau: number; wau: number }
+interface HealthPoint { name: string; value: number; color: string }
+interface VaccinationPoint { month: string; compliant: number; nonCompliant: number }
 
 export default function AdminReports() {
     const [activeTab, setActiveTab] = useState<ReportTab>('activity');
@@ -96,7 +111,7 @@ export default function AdminReports() {
         loadAnalyticsData();
     }, []);
 
-    const [engagementData, setEngagementData] = useState<any>(null);
+    const [engagementData, setEngagementData] = useState<EngagementPoint[] | null>(null);
     const [engagementLoading, setEngagementLoading] = useState(true);
     const [engagementError, setEngagementError] = useState<string | null>(null);
 
@@ -112,11 +127,11 @@ export default function AdminReports() {
     const [userMetricsLoading, setUserMetricsLoading] = useState(true);
     const [userMetricsError, setUserMetricsError] = useState<string | null>(null);
 
-    const [healthData, setHealthData] = useState<any>(null);
+    const [healthData, setHealthData] = useState<HealthPoint[] | null>(null);
     const [healthLoading, setHealthLoading] = useState(true);
     const [healthError, setHealthError] = useState<string | null>(null);
 
-    const [vaccinationData, setVaccinationData] = useState<any>(null);
+    const [vaccinationData, setVaccinationData] = useState<VaccinationPoint[] | null>(null);
     const [vaccinationLoading, setVaccinationLoading] = useState(true);
     const [vaccinationError, setVaccinationError] = useState<string | null>(null);
 
@@ -125,7 +140,15 @@ export default function AdminReports() {
             try {
                 setEngagementLoading(true);
                 const data = await fetchEngagementData();
-                setEngagementData(data);
+                setEngagementData(
+                    Array.isArray(data)
+                        ? data.map((point: { date: string; dau?: number; wau?: number; activeUsers?: number; newSignups?: number }) => ({
+                              date: point.date,
+                              dau: point.dau ?? point.activeUsers ?? 0,
+                              wau: point.wau ?? point.newSignups ?? 0,
+                          }))
+                        : null,
+                );
                 setEngagementError(null);
             } catch (err) {
                 setEngagementError(err instanceof Error ? err.message : 'Failed to load engagement data');
@@ -229,6 +252,7 @@ export default function AdminReports() {
         { id: 'usage', label: 'System Usage', icon: <LayoutDashboard className="w-5 h-5" /> },
         { id: 'scheduled', label: 'Scheduled', icon: <Calendar className="w-5 h-5" /> },
         { id: 'templates', label: 'Templates', icon: <FileText className="w-5 h-5" /> },
+        { id: 'compliance', label: 'Vaccination Compliance', icon: <ShieldAlert className="w-5 h-5" /> },
     ];
 
     return (
@@ -393,7 +417,7 @@ export default function AdminReports() {
                                         </div>
                                     </div>
                                 ) : financialData ? (
-                                    <FinancialReportChart data={financialData} />
+                                    <FinancialReportChart data={toRevenueBreakdown(financialData)} />
                                 ) : null}
 
                                 {financialTotals && (
@@ -478,6 +502,13 @@ export default function AdminReports() {
                         {/* Scheduled Reports */}
                         {activeTab === 'scheduled' && (
                             <ScheduledReportsPanel />
+                        )}
+
+                        {/* Vaccination Compliance Report */}
+                        {activeTab === 'compliance' && (
+                            <div className="bg-white p-8 rounded-3xl shadow-lg border border-slate-100 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                                <VaccinationComplianceReport />
+                            </div>
                         )}
 
                         {/* Templates */}

@@ -29,12 +29,33 @@ interface OnboardingFlowProps {
   onFinish: () => void;
 }
 
+interface ChecklistItem {
+  id: OnboardingStepId;
+  label: string;
+  description: string;
+  completed: boolean;
+}
+
+interface ChecklistState {
+  items: ChecklistItem[];
+  dismissed: boolean;
+  allComplete: boolean;
+}
+
 const STEP_LABELS: Record<OnboardingStepId, string> = {
   welcome: 'Welcome',
   profile_setup: 'Profile',
   add_pet: 'Your Pet',
   notifications: 'Alerts',
   explore: 'Explore',
+};
+
+const STEP_DESCRIPTIONS: Record<OnboardingStepId, string> = {
+  welcome: 'Get oriented with PetChain',
+  profile_setup: 'Complete your profile details',
+  add_pet: 'Add your first pet',
+  notifications: 'Set up wallet and alerts',
+  explore: 'Explore the dashboard',
 };
 
 const STEPS: { id: OnboardingStepId; label: string }[] = ONBOARDING_STEP_IDS.map((id) => ({
@@ -47,6 +68,20 @@ function getErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof Error && err.message) return err.message;
   if (typeof err === 'string' && err) return err;
   return fallback;
+}
+
+function buildChecklist(completedSteps: OnboardingStepId[]): ChecklistState {
+  const items: ChecklistItem[] = ONBOARDING_STEP_IDS.map((id) => ({
+    id,
+    label: STEP_LABELS[id],
+    description: STEP_DESCRIPTIONS[id],
+    completed: completedSteps.includes(id),
+  }));
+  return {
+    items,
+    dismissed: false,
+    allComplete: items.every((item) => item.completed),
+  };
 }
 
 export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
@@ -66,6 +101,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const [skipping, setSkipping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
+  const [checklist, setChecklist] = useState<ChecklistState>(() =>
+    buildChecklist(status.completedSteps)
+  );
 
   const currentStep = STEPS[currentIndex];
   const isLastStep = currentIndex === STEPS.length - 1;
@@ -77,6 +115,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     try {
       const updated = await onCompleteStep(currentStep.id);
       setCompletedSteps(updated.completedSteps);
+      setChecklist(buildChecklist(updated.completedSteps));
       if (isLastStep) {
         setFinished(true);
       } else {
@@ -109,6 +148,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     }
   };
 
+  const handleDismissChecklist = () => {
+    if (!checklist.allComplete) return;
+    setChecklist((prev) => ({ ...prev, dismissed: true }));
+  };
+
   if (finished) {
     return (
       <div className={styles.container}>
@@ -120,6 +164,59 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           <p className={styles.completionSubtitle}>
             Welcome to PetChain. Your pet&apos;s health records are now secured on the blockchain.
           </p>
+
+          {!checklist.dismissed && (
+            <section
+              className={styles.checklist}
+              aria-label="Getting started checklist"
+            >
+              <div className={styles.checklistHeader}>
+                <h3 className={styles.checklistTitle}>Getting started</h3>
+                {checklist.allComplete && (
+                  <button
+                    className={styles.dismissBtn}
+                    onClick={handleDismissChecklist}
+                    aria-label="Dismiss getting started checklist"
+                  >
+                    <X size={14} /> Dismiss
+                  </button>
+                )}
+              </div>
+              <ul className={styles.checklistItems}>
+                {checklist.items.map((item) => (
+                  <li
+                    key={item.id}
+                    className={[
+                      styles.checklistItem,
+                      item.completed ? styles.checklistItemDone : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  >
+                    <span
+                      className={styles.checklistIcon}
+                      aria-hidden="true"
+                    >
+                      {item.completed ? (
+                        <CheckCircle size={16} color="#10b981" />
+                      ) : (
+                        <span className={styles.checklistPending} />
+                      )}
+                    </span>
+                    <span className={styles.checklistText}>
+                      <strong>{item.label}</strong>
+                      <span className={styles.checklistDescription}>
+                        {item.description}
+                      </span>
+                    </span>
+                    <span className={styles.srOnly}>
+                      {item.completed ? 'Completed' : 'Not completed'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {analytics && (
             <div className={styles.analyticsPanel}>
@@ -152,7 +249,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           )}
 
           <button className={styles.finishBtn} onClick={onFinish}>
-            Go to Dashboard <ArrowRight size={16} />
+            Go to Dashboard <ArrowRight size={16} className="rtl-flip" />
           </button>
         </div>
       </div>
@@ -237,7 +334,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           disabled={currentIndex === 0 || completing}
           aria-label="Go to previous step"
         >
-          <ArrowLeft size={16} /> Back
+          <ArrowLeft size={16} className="rtl-flip" /> Back
         </button>
         <button
           className={styles.nextBtn}
@@ -246,139 +343,59 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           aria-label={isLastStep ? 'Finish onboarding' : 'Continue to next step'}
         >
           {completing ? 'Saving…' : isLastStep ? 'Finish' : 'Continue'}
-          {!completing && <ArrowRight size={16} />}
+          <ArrowRight size={16} className="rtl-flip" />
         </button>
       </div>
     </div>
   );
 };
 
-/* ── Step content components ─────────────────────────────── */
+const WelcomeStep: React.FC = () => (
+  <div className={styles.stepBody}>
+    <Sparkles size={32} className={styles.stepIcon} />
+    <h2 className={styles.stepTitle}>Welcome to PetChain</h2>
+    <p className={styles.stepDescription}>
+      Let&apos;s get your account set up in a few quick steps.
+    </p>
+  </div>
+);
 
-function WelcomeStep() {
-  return (
-    <div className={styles.stepBody}>
-      <div className={styles.stepIconWrap} style={{ background: '#eff6ff' }}>
-        <Sparkles size={32} color="#2563eb" />
-      </div>
-      <h2 className={styles.stepTitle}>Welcome to PetChain</h2>
-      <p className={styles.stepDescription}>
-        Secure your pet&apos;s medical records on the blockchain. Let&apos;s get you set up in just
-        a few steps.
-      </p>
-      <div className={styles.featureList}>
-        <FeatureItem
-          icon={<Shield size={18} color="#2563eb" />}
-          text="Tamper-proof health records"
-        />
-        <FeatureItem
-          icon={<Search size={18} color="#2563eb" />}
-          text="Find vets & emergency services"
-        />
-        <FeatureItem
-          icon={<BarChart2 size={18} color="#2563eb" />}
-          text="Track vaccination compliance"
-        />
-      </div>
-    </div>
-  );
-}
+const ProfileSetupStep: React.FC = () => (
+  <div className={styles.stepBody}>
+    <User size={32} className={styles.stepIcon} />
+    <h2 className={styles.stepTitle}>Complete your profile</h2>
+    <p className={styles.stepDescription}>
+      Add your name and contact details so we can personalize your experience.
+    </p>
+  </div>
+);
 
-function ProfileSetupStep() {
-  return (
-    <div className={styles.stepBody}>
-      <div className={styles.stepIconWrap} style={{ background: '#f0fdf4' }}>
-        <User size={32} color="#16a34a" />
-      </div>
-      <h2 className={styles.stepTitle}>Complete Your Profile</h2>
-      <p className={styles.stepDescription}>
-        Add your name, phone number, and a profile photo so vets can identify you quickly.
-      </p>
-      <a href="/profile" className={styles.ctaLink}>
-        Go to Profile <ArrowRight size={14} />
-      </a>
-    </div>
-  );
-}
+const AddPetStep: React.FC = () => (
+  <div className={styles.stepBody}>
+    <PawPrint size={32} className={styles.stepIcon} />
+    <h2 className={styles.stepTitle}>Add your first pet</h2>
+    <p className={styles.stepDescription}>
+      Register your pet to start tracking health records on-chain.
+    </p>
+  </div>
+);
 
-function AddPetStep() {
-  return (
-    <div className={styles.stepBody}>
-      <div className={styles.stepIconWrap} style={{ background: '#fdf4ff' }}>
-        <PawPrint size={32} color="#9333ea" />
-      </div>
-      <h2 className={styles.stepTitle}>Register Your First Pet</h2>
-      <p className={styles.stepDescription}>
-        Add your pet&apos;s name, species, breed, and date of birth. Each pet gets a unique
-        blockchain-backed QR tag.
-      </p>
-      <div className={styles.infoNote}>
-        You can add and manage multiple pets any time from your dashboard.
-      </div>
-    </div>
-  );
-}
+const NotificationsStep: React.FC = () => (
+  <div className={styles.stepBody}>
+    <Bell size={32} className={styles.stepIcon} />
+    <h2 className={styles.stepTitle}>Set up wallet &amp; alerts</h2>
+    <p className={styles.stepDescription}>
+      Connect your wallet and choose how you want to be notified.
+    </p>
+  </div>
+);
 
-function NotificationsStep() {
-  return (
-    <div className={styles.stepBody}>
-      <div className={styles.stepIconWrap} style={{ background: '#fffbeb' }}>
-        <Bell size={32} color="#d97706" />
-      </div>
-      <h2 className={styles.stepTitle}>Stay Informed</h2>
-      <p className={styles.stepDescription}>
-        Get reminders for vaccinations, vet appointments, and health alerts via email, SMS, or push
-        notifications.
-      </p>
-      <a href="/preferences" className={styles.ctaLink}>
-        Set Preferences <ArrowRight size={14} />
-      </a>
-    </div>
-  );
-}
-
-function ExploreStep() {
-  return (
-    <div className={styles.stepBody}>
-      <div className={styles.stepIconWrap} style={{ background: '#fff1f2' }}>
-        <Compass size={32} color="#e11d48" />
-      </div>
-      <h2 className={styles.stepTitle}>Explore PetChain</h2>
-      <p className={styles.stepDescription}>You&apos;re ready! Here&apos;s what you can do next.</p>
-      <div className={styles.featureList}>
-        <FeatureItem
-          icon={<Search size={18} color="#2563eb" />}
-          text="Search pets, vets & records"
-          link="/search"
-        />
-        <FeatureItem
-          icon={<BarChart2 size={18} color="#2563eb" />}
-          text="View health analytics"
-          link="/analytics"
-        />
-        <FeatureItem
-          icon={<User size={18} color="#2563eb" />}
-          text="Manage your account"
-          link="/account-settings"
-        />
-      </div>
-    </div>
-  );
-}
-
-function FeatureItem({ icon, text, link }: { icon: React.ReactNode; text: string; link?: string }) {
-  const content = (
-    <div className={styles.featureItem}>
-      <span className={styles.featureIcon}>{icon}</span>
-      <span className={styles.featureText}>{text}</span>
-      {link && <ArrowRight size={12} className={styles.featureArrow} />}
-    </div>
-  );
-  return link ? (
-    <a href={link} className={styles.featureLink}>
-      {content}
-    </a>
-  ) : (
-    content
-  );
-}
+const ExploreStep: React.FC = () => (
+  <div className={styles.stepBody}>
+    <Compass size={32} className={styles.stepIcon} />
+    <h2 className={styles.stepTitle}>Explore PetChain</h2>
+    <p className={styles.stepDescription}>
+      Discover records, sharing, and insights from your dashboard.
+    </p>
+  </div>
+);

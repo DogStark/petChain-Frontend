@@ -41,6 +41,22 @@ export interface PetEmergencyInfo {
   visibility?: EmergencyFieldVisibility;
 }
 
+export interface PetInsuranceDetails {
+  provider?: string;
+  policyNumber?: string;
+  expiryDate?: string;
+  coverageSummary?: string;
+}
+
+export type MicrochipFormat = 'iso-15' | 'iso-9';
+
+export interface PetMicrochip {
+  number: string;
+  format?: MicrochipFormat;
+  implantedDate?: string;
+  registryUrl?: string;
+}
+
 export interface Pet {
   id: string;
   name: string;
@@ -51,4 +67,7 @@ export interface Pet {
   ownerId: string;
   status: 'active' | 'missing' | 'deceased';
   emergencyInfo?: PetEmergencyInfo;
+  insuranceDetails?: PetInsuranceDetails;
+  microchipNumber?: string;
+  microchip?: PetMicrochip;
 }

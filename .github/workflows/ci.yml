@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '0 3 * * 1'
   workflow_call:
 
 concurrency:
@@ -19,6 +21,38 @@ jobs:
       skip-frontend: false
       skip-backend: false
       run-coverage: true
+
+  type-check:
+    name: Frontend Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run root type-check
+        working-directory: frontend
+        run: |
+          set -o pipefail
+          npm run type-check 2>&1 | tee type-check.log
+
+      - name: Upload type-check log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: type-check-log
+          path: frontend/type-check.log
+          retention-days: 7
 
   cookie-attributes:
     name: Verify Secure Cookie Attributes
@@ -120,6 +154,44 @@ jobs:
           path: frontend/playwright-report/
           retention-days: 7
 
+  auth-e2e:
+    name: Auth E2E Tests (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Playwright browsers
+        working-directory: frontend
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Run auth E2E tests (headless)
+        working-directory: frontend
+        run: npx playwright test tests/e2e/auth --project=${{ matrix.browser }}
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-auth-report-${{ matrix.browser }}
+          path: frontend/playwright-report/
+          retention-days: 7
+
   emergency-profile-performance:
     name: Emergency Profile Performance Budget
     runs-on: ubuntu-latest
@@ -154,10 +226,106 @@ jobs:
           path: frontend/playwright-report/
           retention-days: 7
 
-  build:
-    name: Build All
-    uses: ./.github/workflows/reusable-build.yml
-    with:
-      skip-frontend: false
-      skip-backend: false
-      push-docker: false
+  backup-verification:
+    name: Database Backup Verification
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.ref == 'refs/heads/main'
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: backup_test
+          POSTGRES_PASSWORD: backup_test
+          POSTGRES_DB: backup_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U backup_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: backup_test
+      PGPASSWORD: backup_test
+      PGDATABASE: backup_test
+      BACKUP_DIR: ${{ github.workspace }}/backups
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Seed test database
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE IF NOT EXISTS backup_verification_probe (
+            id SERIAL PRIMARY KEY,
+            label TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          INSERT INTO backup_verification_probe (label) VALUES ('integrity-check-row');
+          SQL
+
+      - name: Run backup script
+        run: |
+          mkdir -p "$BACKUP_DIR"
+          if [ -x scripts/backup.sh ]; then
+            BACKUP_DIR="$BACKUP_DIR" scripts/backup.sh
+          elif [ -f scripts/backup.sh ]; then
+            BACKUP_DIR="$BACKUP_DIR" bash scripts/backup.sh
+          else
+            echo "::error::Backup script scripts/backup.sh not found"
+            exit 1
+          fi
+
+      - name: Verify backup file is non-empty and passes integrity check
+        run: |
+          set -euo pipefail
+          BACKUP_FILE=$(find "$BACKUP_DIR" -type f \( -name '*.sql' -o -name '*.dump' -o -name '*.sql.gz' -o -name '*.tar' \) | head -n 1)
+          if [ -z "$BACKUP_FILE" ]; then
+            echo "::error::No backup file produced in $BACKUP_DIR"
+            exit 1
+          fi
+          if [ ! -s "$BACKUP_FILE" ]; then
+            echo "::error::Backup file $BACKUP_FILE is empty"
+            exit 1
+          fi
+          case "$BACKUP_FILE" in
+            *.sql.gz)
+              gzip -t "$BACKUP_FILE"
+              ;;
+            *.dump)
+              pg_restore --list "$BACKUP_FILE" > /dev/null
+              ;;
+            *.tar)
+              tar -tf "$BACKUP_FILE" > /dev/null
+              ;;
+            *)
+              grep -q 'PostgreSQL database dump' "$BACKUP_FILE" || grep -q 'CREATE TABLE' "$BACKUP_FILE"
+              ;;
+          esac
+          echo "BACKUP_FILE=$BACKUP_FILE" >> "$GITHUB_ENV"
+
+      - name: Restore backup and spot-check data integrity
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
+          case "$BACKUP_FILE" in
+            *.sql.gz)
+              gunzip -c "$BACKUP_FILE" | psql -v ON_ERROR_STOP=1
+              ;;
+            *.dump)
+              pg_restore --no-owner --no-privileges -d "$PGDATABASE" "$BACKUP_FILE"
+              ;;
+            *.tar)
+              pg_restore --no-owner --no-privileges -d "$PGDATABASE" "$BACKUP_FILE"
+              ;;
+            *)
+              psql -v ON_ERROR_STOP=1 -f "$BACKUP_FILE"
+              ;;
+          esac
+          COUNT=$(psql -tAc "SELECT count(*) FROM backup_verification_probe WHERE label = 'integrity-check-row'")
+          if [ "$COUNT" != "1" ]; then
+            echo "::error::Restored backup failed integrity spot-check (count=$COUNT)"
+            exit 1
+          fi

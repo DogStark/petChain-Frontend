@@ -8,6 +8,44 @@ import { GetServerSideProps } from 'next';
 
 export const dynamic = 'force-dynamic';
 
+type DeviceType = 'mobile' | 'tablet' | 'desktop';
+
+interface ParsedUserAgent {
+  browser: string;
+  os: string;
+  deviceType: DeviceType;
+}
+
+function parseUserAgent(ua: string): ParsedUserAgent {
+  let browser = 'Unknown browser';
+  if (/Edg\//.test(ua)) browser = 'Edge';
+  else if (/OPR\/|Opera/.test(ua)) browser = 'Opera';
+  else if (/SamsungBrowser\//.test(ua)) browser = 'Samsung Internet';
+  else if (/Firefox\//.test(ua)) browser = 'Firefox';
+  else if (/Chrome\/|CriOS\//.test(ua)) browser = 'Chrome';
+  else if (/Safari\//.test(ua)) browser = 'Safari';
+
+  let os = 'Unknown OS';
+  if (/Windows NT/.test(ua)) os = 'Windows';
+  else if (/Android/.test(ua)) os = 'Android';
+  else if (/iPhone|iPad|iPod/.test(ua)) os = 'iOS';
+  else if (/Mac OS X/.test(ua)) os = 'macOS';
+  else if (/CrOS/.test(ua)) os = 'ChromeOS';
+  else if (/Linux/.test(ua)) os = 'Linux';
+
+  let deviceType: DeviceType = 'desktop';
+  if (/iPad|Tablet/.test(ua) || (/Android/.test(ua) && !/Mobi/.test(ua))) deviceType = 'tablet';
+  else if (/Mobi|iPhone|iPod/.test(ua)) deviceType = 'mobile';
+
+  return { browser, os, deviceType };
+}
+
+function formatLocation(location?: UserSession['location']): string {
+  if (!location) return 'Unknown location';
+  const parts = [location.city, location.region, location.country].filter(Boolean);
+  return parts.length > 0 ? parts.join(', ') : 'Unknown location';
+}
+
 export default function SessionsPage() {
   const router = useRouter();
   const [sessions, setSessions] = useState<UserSession[]>([]);
@@ -33,7 +71,7 @@ export default function SessionsPage() {
       if (activeSessions.length > 0) {
         setCurrentSessionId(activeSessions[0].id);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       const errorMsg = err.response?.data?.message || err.message || 'Failed to load sessions';
       setError(errorMsg);
       console.error('Failed to load sessions:', err);
@@ -63,7 +101,7 @@ export default function SessionsPage() {
       } else {
         setSessions((prev) => prev.filter((s) => s.id !== sessionId));
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       const errorMsg = err.response?.data?.message || err.message || 'Failed to revoke session';
       setError(errorMsg);
       console.error('Failed to revoke session:', err);
@@ -84,7 +122,7 @@ export default function SessionsPage() {
         await userAPI.revokeOtherSessions(currentSessionId);
         setSessions((prev) => prev.filter((s) => s.id === currentSessionId));
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       const errorMsg = err.response?.data?.message || err.message || 'Failed to revoke sessions';
       setError(errorMsg);
       console.error('Failed to revoke all sessions:', err);
@@ -147,13 +185,15 @@ export default function SessionsPage() {
                     const lastActive = session.lastActivityAt
                       ? new Date(session.lastActivityAt).toLocaleDateString()
                       : 'Never';
+                    const { browser, os, deviceType } = parseUserAgent(session.userAgent ?? '');
+                    const deviceIcon = deviceType === 'desktop' ? '💻' : deviceType === 'tablet' ? '📟' : '📱';
 
                     return (
                       <div
                         key={session.id}
-                        className="border border-gray-200 rounded-lg p-4 flex items-center justify-between"
+                        className="border border-gray-200 rounded-lg p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
                       >
-                        <div className="flex items-start space-x-4">
+                        <div className="flex items-start space-x-4 min-w-0">
                           <div className="shrink-0">
                             {isCurrent ? (
                               <div className="w-10 h-10 bg-green-100 rounded-full flex items-center justify-center">
@@ -161,11 +201,11 @@ export default function SessionsPage() {
                               </div>
                             ) : (
                               <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center">
-                                <span className="text-gray-600">📱</span>
+                                <span className="text-gray-600">{deviceIcon}</span>
                               </div>
                             )}
                           </div>
-                          <div>
+                          <div className="min-w-0">
                             <h3 className="font-medium text-gray-900">
                               {session.deviceName || 'Unknown Device'}
                               {isCurrent && (
@@ -174,7 +214,13 @@ export default function SessionsPage() {
                                 </span>
                               )}
                             </h3>
-                            <p className="text-sm text-gray-600">{session.ipAddress}</p>
+                            <p className="text-sm text-gray-600">
+                              {browser} on {os}
+                            </p>
+                            <p className="text-sm text-gray-600 break-words">
+                              {formatLocation(session.location)}
+                              {session.ipAddress && <span className="text-gray-500"> · {session.ipAddress}</span>}
+                            </p>
                             <p className="text-xs text-gray-500">Last active: {lastActive}</p>
                           </div>
                         </div>
@@ -183,7 +229,7 @@ export default function SessionsPage() {
                           <button
                             onClick={() => handleRevoke(session.id)}
                             disabled={actionLoading === session.id}
-                            className="text-red-600 hover:text-red-800 text-sm font-medium disabled:opacity-50"
+                            className="self-end sm:self-auto shrink-0 text-red-600 hover:text-red-800 text-sm font-medium disabled:opacity-50"
                           >
                             {actionLoading === session.id ? 'Revoking...' : 'Revoke'}
                           </button>
