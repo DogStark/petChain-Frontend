@@ -8,6 +8,16 @@ export interface MedicalRecordSummary {
   id: string;
 }
 
+export interface CreateMedicalRecord {
+  petId: string;
+  vetId?: string;
+  recordType: 'checkup';
+  visitDate: string;
+  diagnosis: string;
+  treatment: string;
+  notes?: string;
+}
+
 class MedicalRecordsAPI {
   private api: AxiosInstance;
 
@@ -38,6 +48,11 @@ class MedicalRecordsAPI {
   /** Every record for a pet, fetched page by page. */
   async getByPetId(petId: string): Promise<MedicalRecordSummary[]> {
     return fetchAllPages((page, limit) => this.getPageByPetId(petId, page, limit));
+  }
+
+  async create(data: CreateMedicalRecord): Promise<MedicalRecordSummary> {
+    const response = await this.api.post<MedicalRecordSummary>('', data);
+    return response.data;
   }
 }
 

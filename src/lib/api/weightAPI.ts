@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { getApiBaseUrl } from './apiBaseUrl';
+import { attachAuthRefreshInterceptor } from './tokenRefresh';
 
 export type WeightEntryUnit = 'kg' | 'lbs';
 
@@ -28,6 +29,9 @@ api.interceptors.request.use((config) => {
   }
   return config;
 });
+
+// Refresh an expired access token once and replay the request (#1643).
+attachAuthRefreshInterceptor(api);
 
 export const weightAPI = {
   /** Chronological (oldest first) weight history for a pet. */

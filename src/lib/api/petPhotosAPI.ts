@@ -3,6 +3,26 @@ import { getApiBaseUrl } from './apiBaseUrl';
 import { attachCorrelationInterceptor } from './correlationInterceptor';
 import { attachAuthRefreshInterceptor } from './tokenRefresh';
 
+/** Health tag used to group before/after photos (#1644). */
+export type PhotoHealthCategory = 'wound' | 'skin' | 'weight' | 'general';
+
+export const PHOTO_HEALTH_CATEGORIES: { value: PhotoHealthCategory; label: string }[] = [
+  { value: 'wound', label: 'Wound' },
+  { value: 'skin', label: 'Skin' },
+  { value: 'weight', label: 'Weight' },
+  { value: 'general', label: 'General' },
+];
+
+/** Maximum photos in one pet's gallery. Must match the backend limit. */
+export const MAX_PET_PHOTOS = 50;
+
+export interface PhotoMetadataUpdate {
+  /** YYYY-MM-DD, or null to clear. */
+  takenAt?: string | null;
+  caption?: string | null;
+  healthCategory?: PhotoHealthCategory | null;
+}
+
 export interface PetPhoto {
   id: string;
   petId: string;
@@ -15,6 +35,10 @@ export interface PetPhoto {
   width: number;
   height: number;
   originalFilename: string;
+  /** Date the photo was taken (YYYY-MM-DD), if the owner set one. */
+  takenAt?: string | null;
+  caption?: string | null;
+  healthCategory?: PhotoHealthCategory | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -107,6 +131,15 @@ class PetPhotosAPI {
 
   async setPrimary(petId: string, photoId: string): Promise<PetPhoto> {
     const response = await this.api.patch(`/pets/${petId}/photos/${photoId}/primary`);
+    return response.data;
+  }
+
+  async updatePhotoMetadata(
+    petId: string,
+    photoId: string,
+    metadata: PhotoMetadataUpdate
+  ): Promise<PetPhoto> {
+    const response = await this.api.patch(`/pets/${petId}/photos/${photoId}`, metadata);
     return response.data;
   }
 

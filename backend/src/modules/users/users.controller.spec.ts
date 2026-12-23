@@ -3,6 +3,7 @@ import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 import { UserPreferenceService } from './services/user-preference.service';
 import { UserSessionService } from './services/user-session.service';
+import { DeviceSessionsService } from '../../auth/services/device-sessions.service';
 import { UserActivityLogService } from './services/user-activity-log.service';
 import { UserSearchService } from './services/user-search.service';
 import { FileUploadService } from './services/file-upload.service';
@@ -42,6 +43,12 @@ describe('UsersController', () => {
     updatePrivacySettings: jest.fn(),
   };
 
+  const mockDeviceSessions = {
+    list: jest.fn(),
+    revoke: jest.fn(),
+    revokeOthers: jest.fn(),
+  };
+
   const mockSession = {
     getActiveSessions: jest.fn(),
     getAllSessions: jest.fn(),
@@ -78,6 +85,7 @@ describe('UsersController', () => {
         { provide: UsersService, useValue: mockUsersService },
         { provide: UserPreferenceService, useValue: mockPref },
         { provide: UserSessionService, useValue: mockSession },
+        { provide: DeviceSessionsService, useValue: mockDeviceSessions },
         { provide: UserActivityLogService, useValue: mockActivity },
         { provide: UserSearchService, useValue: mockSearch },
         { provide: OnboardingService, useValue: mockOnboarding },
@@ -155,19 +163,19 @@ describe('UsersController', () => {
     expect(mockPref.updatePreferences).toHaveBeenCalled();
   });
 
-  it('handles session endpoints', async () => {
-    mockSession.getActiveSessions.mockResolvedValue([]);
-    mockSession.getAllSessions.mockResolvedValue([]);
-    mockSession.revokeSession.mockResolvedValue(undefined);
-    mockSession.revokeOtherSessions.mockResolvedValue(undefined);
+  it('handles session endpoints through device sessions (#1651)', async () => {
+    mockDeviceSessions.list.mockResolvedValue([]);
+    mockDeviceSessions.revoke.mockResolvedValue(undefined);
+    mockDeviceSessions.revokeOthers.mockResolvedValue(1);
 
     await controller.getActiveSessions(user);
     await controller.getAllSessions(user);
     await controller.revokeSession(user, 's1');
     await controller.revokeOtherSessions(user, { currentSessionId: 's0' });
 
-    expect(mockSession.revokeSession).toHaveBeenCalledWith('s1');
-    expect(mockSession.revokeOtherSessions).toHaveBeenCalledWith('u1', 's0');
+    expect(mockDeviceSessions.list).toHaveBeenCalledWith(user);
+    expect(mockDeviceSessions.revoke).toHaveBeenCalledWith(user, 's1');
+    expect(mockDeviceSessions.revokeOthers).toHaveBeenCalledWith(user, 's0');
   });
 
   it('handles activity endpoints', async () => {

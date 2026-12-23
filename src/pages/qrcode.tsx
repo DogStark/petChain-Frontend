@@ -36,7 +36,9 @@ function QRCard({
   onSelect: (qr: QRCodeRecord) => void;
   isRotating: boolean;
 }) {
-  const scanUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/scan/${qr.qrCodeId}`;
+  // Stable per-pet link (#1649): edits to the pet profile never require a new
+  // tag, and regenerating the tag code does not break printed tags.
+  const scanUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/scan/${qr.petId}`;
 
   const download = () => {
     const svg = document.getElementById(`qr-svg-${qr.qrCodeId}`);
@@ -281,7 +283,7 @@ export default function QRCodePage() {
   const handleRegenerate = async (qr: QRCodeRecord) => {
     if (
       !confirm(
-        'Replace this QR tag? The old tag will stop working and you will need to download or print the new active tag.',
+        "Replace this tag's code? Tags printed with the pet link keep working. Older tags printed with the code link stop working and must be reprinted. You'll get a notification about the change.",
       )
     ) {
       return;
@@ -301,7 +303,8 @@ export default function QRCodePage() {
           : [updated, ...prev.filter((q) => q.qrCodeId !== oldQrCodeId)];
       });
       setStatus(
-        `Replacement tag ${updated.qrCodeId} is active. The old tag ${oldQrCodeId} is no longer valid.`,
+        `Replacement tag ${updated.qrCodeId} is active. Links using the old code ${oldQrCodeId} no longer work; ` +
+          'tags that link to the pet page keep working.',
       );
     } catch {
       setError('Failed to replace QR tag');

@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
+  MAX_PET_PHOTOS,
   mergePhotoUploadProgress,
   petPhotosAPI,
   type PetPhoto,
+  type PhotoMetadataUpdate,
   type PhotoUploadProgress,
 } from '@/lib/api/petPhotosAPI';
 import { PhotoUploader } from './PhotoUploader';
@@ -10,7 +12,7 @@ import { PhotoGallery } from './PhotoGallery';
 import { useAnnouncement } from '@/hooks/useAnnouncement';
 import styles from './PetPhotos.module.css';
 
-const MAX_PHOTOS = 10;
+const MAX_PHOTOS = MAX_PET_PHOTOS;
 
 function getApiError(err: unknown, fallback: string): string {
   if (typeof err === 'object' && err !== null && 'response' in err) {
@@ -155,6 +157,20 @@ export const PetPhotosManager: React.FC<PetPhotosManagerProps> = ({ petId, onPho
     }
   };
 
+  const handleUpdateMetadata = async (photoId: string, metadata: PhotoMetadataUpdate): Promise<boolean> => {
+    try {
+      setError(null);
+      const updated = await petPhotosAPI.updatePhotoMetadata(petId, photoId, metadata);
+      setPhotos((prev) => prev.map((p) => (p.id === photoId ? { ...p, ...updated } : p)));
+      announce('Photo details saved.', 'success');
+      return true;
+    } catch (err: unknown) {
+      setError(getApiError(err, 'Failed to save photo details'));
+      announce('Failed to save photo details.', 'error');
+      return false;
+    }
+  };
+
   const handleReorder = async (photoIds: string[]) => {
     const previousPhotos = [...photos];
 
@@ -217,6 +233,7 @@ export const PetPhotosManager: React.FC<PetPhotosManagerProps> = ({ petId, onPho
         onSetPrimary={handleSetPrimary}
         onDelete={handleDelete}
         onReorder={handleReorder}
+        onUpdateMetadata={handleUpdateMetadata}
       />
     </div>
   );

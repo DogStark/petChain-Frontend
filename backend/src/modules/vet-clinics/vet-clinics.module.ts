@@ -11,14 +11,17 @@ import { AppointmentWaitlistModule } from '../appointment-waitlist/appointment-w
 import { AppointmentTypeDuration, SlotBlock, VetSlotTemplate } from './slots/slot.entities';
 import { SlotManagementService } from './slots/slot-management.service';
 import { SlotManagementController } from './slots/slot-management.controller';
+import { ClinicWebhook, ClinicWebhookDelivery } from './webhooks/clinic-webhook.entity';
+import { ClinicWebhooksService } from './webhooks/clinic-webhooks.service';
+import { ClinicWebhooksController } from './webhooks/clinic-webhooks.controller';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([VetClinic, Appointment, ClinicSchedule, VetSlotTemplate, SlotBlock, AppointmentTypeDuration]),
+    TypeOrmModule.forFeature([VetClinic, Appointment, ClinicSchedule, VetSlotTemplate, SlotBlock, AppointmentTypeDuration, ClinicWebhook, ClinicWebhookDelivery]),
     forwardRef(() => AppointmentWaitlistModule),
   ],
-  controllers: [VetClinicsController, AppointmentsController, SlotManagementController],
-  providers: [VetClinicsService, AppointmentsService, SlotManagementService],
-  exports: [VetClinicsService, AppointmentsService, SlotManagementService],
+  controllers: [VetClinicsController, AppointmentsController, SlotManagementController, ClinicWebhooksController],
+  providers: [VetClinicsService, AppointmentsService, SlotManagementService, ClinicWebhooksService],
+  exports: [VetClinicsService, AppointmentsService, SlotManagementService, ClinicWebhooksService],
 })
 export class VetClinicsModule {}
