@@ -9,6 +9,14 @@ import {
 } from 'typeorm';
 import { Pet } from './pet.entity';
 
+/** Health tag for before/after comparison photos (#1644). */
+export enum PhotoHealthCategory {
+  WOUND = 'wound',
+  SKIN = 'skin',
+  WEIGHT = 'weight',
+  GENERAL = 'general',
+}
+
 @Entity('pet_photos')
 export class PetPhoto {
   @PrimaryGeneratedColumn('uuid')
@@ -53,6 +61,16 @@ export class PetPhoto {
 
   @Column({ nullable: true })
   originalFilename: string;
+
+  /** When the photo was taken (owner supplied, optional). */
+  @Column({ type: 'date', nullable: true })
+  takenAt: string | null;
+
+  @Column({ type: 'varchar', length: 280, nullable: true })
+  caption: string | null;
+
+  @Column({ type: 'enum', enum: PhotoHealthCategory, nullable: true })
+  healthCategory: PhotoHealthCategory | null;
 
   @Column('jsonb', { nullable: true })
   facialRecognitionData: Record<string, any>;

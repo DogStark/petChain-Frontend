@@ -5,6 +5,7 @@ import { useRouter } from 'next/router';
 import React, { useEffect, useState } from 'react';
 
 import EmergencyResponderFeedback from '@/components/EmergencyResponderFeedback';
+import PublicPhotoGallery from '@/components/PetPhotos/PublicPhotoGallery';
 import { petAPI } from '@/lib/api/petAPI';
 import { qrcodeAPI } from '@/lib/api/qrcodeAPI';
 import type { PetEmergencyInfo, EmergencyContact } from '@/types/pet';
@@ -341,6 +342,9 @@ export default function ScanPage({
             )}
           </div>
         )}
+
+        {/* Photo gallery for sharing with vets (#1644) */}
+        <PublicPhotoGallery qrCodeId={profile.qrCodeId} />
 
         <EmergencyResponderFeedback qrCodeId={profile.qrCodeId} />
 

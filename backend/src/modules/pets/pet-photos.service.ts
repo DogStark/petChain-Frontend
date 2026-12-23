@@ -3,6 +3,7 @@ import {
   Logger,
   NotFoundException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
@@ -10,8 +11,10 @@ import { PetPhoto } from './entities/pet-photo.entity';
 import { Pet } from './entities/pet.entity';
 import { StorageService } from '../storage/storage.service';
 import { ImageProcessingService } from '../processing/services/image-processing.service';
+import { CdnService } from '../cdn/cdn.service';
+import { UpdatePhotoMetadataDto } from './dto/update-photo-metadata.dto';
 
-const MAX_PHOTOS_PER_PET = 10;
+export const MAX_PHOTOS_PER_PET = 50;
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 @Injectable()
@@ -25,6 +28,8 @@ export class PetPhotosService {
     private readonly petRepository: Repository<Pet>,
     private readonly storageService: StorageService,
     private readonly imageProcessingService: ImageProcessingService,
+    @Optional()
+    private readonly cdnService?: CdnService,
   ) {}
 
   async getPhotos(petId: string): Promise<PetPhoto[]> {
@@ -124,6 +129,7 @@ export class PetPhotosService {
       ]);
 
       const photoUrl =
+        this.cdnUrl(storageKey) ||
         this.storageService.getPublicUrl(storageKey) ||
         (await this.storageService.getSignedUrl({
           key: storageKey,
@@ -132,7 +138,8 @@ export class PetPhotosService {
         }));
 
       const thumbnailUrl = thumbnailResult
-        ? this.storageService.getPublicUrl(thumbnailStorageKey) ||
+        ? this.cdnUrl(thumbnailStorageKey) ||
+          this.storageService.getPublicUrl(thumbnailStorageKey) ||
           (await this.storageService.getSignedUrl({
             key: thumbnailStorageKey,
             operation: 'get',
@@ -180,6 +187,36 @@ export class PetPhotosService {
 
     await this.photoRepository.update({ petId }, { isPrimary: false });
     photo.isPrimary = true;
+    return this.photoRepository.save(photo);
+  }
+
+  /** Set or clear a photo's date, caption and health category (#1644). */
+  async updateMetadata(
+    petId: string,
+    photoId: string,
+    dto: UpdatePhotoMetadataDto,
+  ): Promise<PetPhoto> {
+    await this.ensurePetExists(petId);
+
+    const photo = await this.photoRepository.findOne({
+      where: { id: photoId, petId },
+    });
+    if (!photo) {
+      throw new NotFoundException(
+        `Photo ${photoId} not found for pet ${petId}`,
+      );
+    }
+
+    if (dto.takenAt !== undefined) {
+      photo.takenAt = dto.takenAt ? dto.takenAt.slice(0, 10) : null;
+    }
+    if (dto.caption !== undefined) {
+      photo.caption = dto.caption?.trim() ? dto.caption.trim() : null;
+    }
+    if (dto.healthCategory !== undefined) {
+      photo.healthCategory = dto.healthCategory ?? null;
+    }
+
     return this.photoRepository.save(photo);
   }
 
@@ -255,6 +292,11 @@ export class PetPhotosService {
       this.photoRepository.update(photo.id, { displayOrder: index }),
     );
     await Promise.all(updates);
+  }
+
+  /** CDN URL for a stored object when a CDN is configured, else null. */
+  private cdnUrl(key: string): string | null {
+    return this.cdnService?.isEnabled() ? this.cdnService.getPublicUrl(key) : null;
   }
 
   private async ensurePetExists(petId: string): Promise<void> {

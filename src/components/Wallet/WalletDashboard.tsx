@@ -15,6 +15,7 @@ import type { WalletAccount, WalletMonitoringData } from '../../types/wallet';
 import { formatBalance } from '../../utils/formatCurrency';
 import ConfirmationDialog from './ConfirmationDialog';
 import WalletAssetList from './WalletAssetList';
+import TestnetFaucetButton from './TestnetFaucetButton';
 import SafeExternalLink from '@/components/SafeExternalLink';
 import { useAnnouncement } from '@/hooks/useAnnouncement';
 
@@ -26,7 +27,7 @@ interface Props {
   selectedWalletId: string | null;
   onSelectWallet: (id: string) => void;
   onRefreshBalance: () => void;
-  onFundTestnet: () => void;
+  onFundTestnet: () => Promise<void>;
   onAddWallet: () => void;
   onDeleteWallet: (id: string, pin: string) => Promise<void>;
   isTestnet: boolean;
@@ -315,6 +316,8 @@ export default function WalletDashboard({
                 Backup not verified. Export your backup before using this wallet with real funds.
               </div>
             )}
+
+            {isTestnet && <TestnetFaucetButton onFund={onFundTestnet} disabled={loading} />}
 
             <WalletAddressQR address={selectedWallet.publicKey} />
           </div>
