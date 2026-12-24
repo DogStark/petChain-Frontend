@@ -34,7 +34,7 @@
     "migration:help": "ts-node -r tsconfig-paths/register src/modules/migration/cli.ts help"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.972.0",
+    "@aws-sdk/client-s3": "^3.1191.0",
     "@aws-sdk/s3-request-presigner": "^3.972.0",
     "@elastic/elasticsearch": "^9.3.4",
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
