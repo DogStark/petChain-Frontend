@@ -21,7 +21,8 @@
  *     = usePushNotifications(userId, vapidKey);
  */
 
-import { getToken, onTokenRefresh, deleteToken, type Messaging } from 'firebase/messaging';
+import * as firebaseMessaging from 'firebase/messaging';
+import { getToken, deleteToken, type Messaging } from 'firebase/messaging';
 import { useState, useEffect, useCallback, useRef } from 'react';
 
 import { notificationsAPI } from '@/lib/api/notificationsAPI';
@@ -233,16 +234,23 @@ export function usePushNotifications(
       // Fetch (or retrieve from cache) the FCM registration token.
       await fetchAndRegisterToken(messaging);
 
-      // Wire up token-refresh listener (replaces any prior subscription).
+      // Wire up token-refresh listener when supported by the loaded Firebase SDK.
       if (unsubRefreshRef.current) {
         unsubRefreshRef.current();
       }
-      unsubRefreshRef.current = onTokenRefresh(messaging, () => {
-        // When Firebase rotates the token, silently refresh and re-register.
-        fetchAndRegisterToken(messaging).catch(() => {
-          /* non-fatal — next refresh attempt will retry */
+      const maybeOnTokenRefresh = (
+        firebaseMessaging as unknown as {
+          onTokenRefresh?: (m: Messaging, cb: () => void) => () => void;
+        }
+      ).onTokenRefresh;
+      if (typeof maybeOnTokenRefresh === 'function') {
+        unsubRefreshRef.current = maybeOnTokenRefresh(messaging, () => {
+          // When Firebase rotates the token, silently refresh and re-register.
+          fetchAndRegisterToken(messaging).catch(() => {
+            /* non-fatal — next refresh attempt will retry */
+          });
         });
-      });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to enable push notifications');
     } finally {

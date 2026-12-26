@@ -51,6 +51,7 @@ describe('useAnnouncement hook', () => {
   });
 
   afterEach(() => {
+    jest.restoreAllMocks();
     jest.useRealTimers();
   });
 

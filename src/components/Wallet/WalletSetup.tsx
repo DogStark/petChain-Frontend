@@ -1,5 +1,4 @@
-import React, { useState, useEffect } from 'react';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { Eye, EyeOff, AlertTriangle, CheckCircle } from 'lucide-react';
 
 interface Props {
@@ -30,11 +29,15 @@ function PinInput({
   placeholder?: string;
 }) {
   const [show, setShow] = useState(false);
+  const inputId = useId();
   return (
     <div>
-      <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
+      <label htmlFor={inputId} className="block text-sm font-medium text-gray-700 mb-1">
+        {label}
+      </label>
       <div className="relative">
         <input
+          id={inputId}
           type={show ? 'text' : 'password'}
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -49,10 +52,11 @@ function PinInput({
         />
         <button
           type="button"
+          aria-label={show ? `Hide ${label}` : `Show ${label}`}
           onClick={() => setShow((s) => !s)}
-          className="absolute inset-y-0 right-0 px-3 text-gray-400 hover:text-gray-600"
+          className="absolute inset-y-0 right-0 px-3 text-gray-500 hover:text-gray-700"
         >
-          {show ? <EyeOff size={16} /> : <Eye size={16} />}
+          {show ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
         </button>
       </div>
     </div>
@@ -61,13 +65,17 @@ function PinInput({
 
 function SecretKeyInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const [show, setShow] = useState(false);
+  const inputId = useId();
   const isValid = value.startsWith('S') && value.length === 56;
 
   return (
     <div>
-      <label className="block text-sm font-medium text-gray-700 mb-1">Secret Key</label>
+      <label htmlFor={inputId} className="block text-sm font-medium text-gray-700 mb-1">
+        Secret Key
+      </label>
       <div className="relative">
         <input
+          id={inputId}
           type={show ? 'text' : 'password'}
           value={value}
           onChange={(e) => onChange(e.target.value.trim())}
@@ -84,16 +92,17 @@ function SecretKeyInput({ value, onChange }: { value: string; onChange: (v: stri
         <div className="absolute inset-y-0 right-0 flex items-center gap-1 pr-2">
           {value &&
             (isValid ? (
-              <CheckCircle size={14} className="text-green-500" />
+              <CheckCircle size={14} className="text-green-500" aria-hidden="true" />
             ) : (
-              <AlertTriangle size={14} className="text-red-400" />
+              <AlertTriangle size={14} className="text-red-400" aria-hidden="true" />
             ))}
           <button
             type="button"
+            aria-label={show ? 'Hide secret key' : 'Show secret key'}
             onClick={() => setShow((s) => !s)}
-            className="p-1 text-gray-400 hover:text-gray-600"
+            className="p-1 text-gray-500 hover:text-gray-700"
           >
-            {show ? <EyeOff size={14} /> : <Eye size={14} />}
+            {show ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
           </button>
         </div>
       </div>
@@ -252,8 +261,11 @@ export default function WalletSetup({
             </div>
           )}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Wallet Name</label>
+            <label htmlFor="create-wallet-name" className="block text-sm font-medium text-gray-700 mb-1">
+              Wallet Name
+            </label>
             <input
+              id="create-wallet-name"
               type="text"
               value={createLabel}
               onChange={(e) => setCreateLabel(e.target.value)}
@@ -292,8 +304,11 @@ export default function WalletSetup({
             </div>
           )}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Wallet Name</label>
+            <label htmlFor="import-wallet-name" className="block text-sm font-medium text-gray-700 mb-1">
+              Wallet Name
+            </label>
             <input
+              id="import-wallet-name"
               type="text"
               value={importLabel}
               onChange={(e) => setImportLabel(e.target.value)}

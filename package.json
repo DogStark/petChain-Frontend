@@ -31,6 +31,7 @@
     "clean": "node ./scripts/clean.mjs",
     "clean:all": "node ./scripts/clean.mjs --all",
     "bundle:check": "node ./scripts/bundle-budget-check.mjs ./performance-budgets.json",
+    "perf:lighthouse:check": "node ./scripts/check-lighthouse-budget.mjs ./performance-budgets.json ./.lighthouseci",
     "perf:smoke": "bash ./performance/scripts/run-k6.sh smoke",
     "perf:load": "bash ./performance/scripts/run-k6.sh load",
     "perf:benchmark": "node ./performance/scripts/benchmark-report.mjs ./performance/results/load-summary.json",

@@ -1,158 +1,118 @@
 {
-    "ci": {
-        "collect": {
-            "startServerCommand": "npx next start -p 9222",
-            "startServerReadyPattern": "started server on",
-            "url": [
-                "http://localhost:9222",
-                "http://localhost:9222/emergency"
-            ],
-            "numberOfRuns": 3,
-            "settings": {
-                "preset": "desktop",
-                "throttlingMethod": "simulate",
-                "throttling": {
-                    "rttMs": 150,
-                    "throughputKbps": 1638.4,
-                    "requestLatencyMs": 562.5,
-                    "downloadThroughputKbps": 1474.56,
-                    "uploadThroughputKbps": 675,
-                    "cpuSlowdownMultiplier": 4
-                }
-            }
-        },
-        "assert": {
-            "assertions": {
-                "categories:performance": [
-                    "warn",
-                    {
-                        "minScore": 0.8
-                    }
-                ],
-                "categories:accessibility": [
-                    "warn",
-                    {
-                        "minScore": 0.9
-                    }
-                ],
-                "categories:best-practices": [
-                    "warn",
-                    {
-                        "minScore": 0.9
-                    }
-                ],
-                "categories:seo": [
-                    "warn",
-                    {
-                        "minScore": 0.9
-                    }
-                ],
-                "largest-contentful-paint": [
-                    "warn",
-                    {
-                        "maxNumericValue": 4000
-                    }
-                ],
-                "max-potential-fid": [
-                    "warn",
-                    {
-                        "maxNumericValue": 300
-                    }
-                ],
-                "cumulative-layout-shift": [
-                    "warn",
-                    {
-                        "maxNumericValue": 0.25
-                    }
-                ],
-                "interaction-to-next-paint": [
-                    "warn",
-                    {
-                        "maxNumericValue": 500
-                    }
-                ],
-                "total-blocking-time": [
-                    "warn",
-                    {
-                        "maxNumericValue": 300
-                    }
-                ],
-                "first-contentful-paint": [
-                    "warn",
-                    {
-                        "maxNumericValue": 3000
-                    }
-                ],
-                "server-response-time": [
-                    "warn",
-                    {
-                        "maxNumericValue": 1800
-                    }
-                ],
-                "resource-summary:document:size": [
-                    "warn",
-                    {
-                        "maxNumericValue": 51200
-                    }
-                ],
-                "resource-summary:script:size": [
-                    "warn",
-                    {
-                        "maxNumericValue": 307200
-                    }
-                ],
-                "resource-summary:stylesheet:size": [
-                    "warn",
-                    {
-                        "maxNumericValue": 102400
-                    }
-                ],
-                "resource-summary:image:size": [
-                    "warn",
-                    {
-                        "maxNumericValue": 512000
-                    }
-                ],
-                "resource-summary:total:size": [
-                    "warn",
-                    {
-                        "maxNumericValue": 1048576
-                    }
-                ],
-                "resource-summary:third-party:count": [
-                    "warn",
-                    {
-                        "maxNumericValue": 0
-                    }
-                ],
-                "uses-responsive-images": [
-                    "warn",
-                    {
-                        "maxLength": 0
-                    }
-                ],
-                "unsized-images": [
-                    "warn",
-                    {
-                        "maxLength": 0
-                    }
-                ],
-                "render-blocking-resources": [
-                    "warn",
-                    {
-                        "maxLength": 0
-                    }
-                ],
-                "unused-javascript": [
-                    "warn",
-                    {
-                        "maxNumericValue": 102400
-                    }
-                ]
-            }
-        },
-        "upload": {
-            "target": "temporary-public-storage"
+  "ci": {
+    "collect": {
+      "startServerCommand": "npx next start -H 127.0.0.1 -p 9222",
+      "startServerReadyPattern": "Ready in|started server on|Listening on",
+      "startServerReadyTimeout": 60000,
+      "url": [
+        "http://127.0.0.1:9222/",
+        "http://127.0.0.1:9222/login",
+        "http://127.0.0.1:9222/about"
+      ],
+      "numberOfRuns": 3,
+      "settings": {
+        "preset": "desktop",
+        "chromeFlags": "--no-sandbox --disable-dev-shm-usage --headless=new",
+        "throttlingMethod": "simulate",
+        "throttling": {
+          "rttMs": 40,
+          "throughputKbps": 10240,
+          "cpuSlowdownMultiplier": 1
         }
+      }
+    },
+    "assert": {
+      "assertions": {
+        "largest-contentful-paint": [
+          "error",
+          {
+            "maxNumericValue": 2500
+          }
+        ],
+        "cumulative-layout-shift": [
+          "error",
+          {
+            "maxNumericValue": 0.1
+          }
+        ],
+        "max-potential-fid": [
+          "error",
+          {
+            "maxNumericValue": 300
+          }
+        ],
+        "total-blocking-time": [
+          "error",
+          {
+            "maxNumericValue": 200
+          }
+        ],
+        "first-contentful-paint": [
+          "warn",
+          {
+            "maxNumericValue": 1800
+          }
+        ],
+        "server-response-time": [
+          "warn",
+          {
+            "maxNumericValue": 800
+          }
+        ],
+        "categories:performance": [
+          "warn",
+          {
+            "minScore": 0.8
+          }
+        ],
+        "categories:accessibility": [
+          "warn",
+          {
+            "minScore": 0.9
+          }
+        ],
+        "categories:best-practices": [
+          "warn",
+          {
+            "minScore": 0.9
+          }
+        ],
+        "categories:seo": [
+          "warn",
+          {
+            "minScore": 0.9
+          }
+        ],
+        "resource-summary:script:size": [
+          "warn",
+          {
+            "maxNumericValue": 300000
+          }
+        ],
+        "resource-summary:stylesheet:size": [
+          "warn",
+          {
+            "maxNumericValue": 50000
+          }
+        ],
+        "resource-summary:image:size": [
+          "warn",
+          {
+            "maxNumericValue": 200000
+          }
+        ],
+        "resource-summary:total:size": [
+          "warn",
+          {
+            "maxNumericValue": 500000
+          }
+        ]
+      }
+    },
+    "upload": {
+      "target": "filesystem",
+      "outputDir": ".lighthouseci/reports",
+      "reportFilenamePattern": "%%PATHNAME%%-%%DATETIME%%-report.%%EXTENSION%%"
     }
+  }
 }

@@ -1,7 +1,22 @@
 import { useEffect, useRef, ReactNode } from "react";
 
 const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function isElementVisible(el: HTMLElement): boolean {
+  if (el.getAttribute("aria-hidden") === "true" || el.closest('[hidden], [aria-hidden="true"]')) {
+    return false;
+  }
+  const style = window.getComputedStyle(el);
+  return style.display !== "none" && style.visibility !== "hidden";
+}
+
+function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    isElementVisible
+  );
+}
 
 interface DialogProps {
   /** Whether the dialog is currently open. */
@@ -10,6 +25,10 @@ interface DialogProps {
   onClose: () => void;
   /** Accessible label for the dialog, used for aria-labelledby. */
   titleId: string;
+  /** Optional aria-describedby reference id. */
+  ariaDescribedBy?: string;
+  /** Semantic ARIA role for the dialog panel. Defaults to "dialog". */
+  role?: "dialog" | "alertdialog";
   /** Optional class name applied to the dialog panel. */
   className?: string;
   /** Close the dialog when the backdrop is clicked. Defaults to true. */
@@ -29,6 +48,8 @@ export default function Dialog({
   isOpen,
   onClose,
   titleId,
+  ariaDescribedBy,
+  role = "dialog",
   className = "",
   closeOnBackdropClick = true,
   children,
@@ -36,15 +57,15 @@ export default function Dialog({
   const panelRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
 
-  // Focus management: move focus in on open, restore it on close.
+  // Focus management: move focus in on open, restore it on close or unmount.
   useEffect(() => {
     if (!isOpen) return;
 
     previouslyFocused.current = document.activeElement as HTMLElement | null;
 
     const panel = panelRef.current;
-    const firstFocusable = panel?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
-    (firstFocusable ?? panel)?.focus();
+    const focusable = getFocusableElements(panel);
+    (focusable[0] ?? panel)?.focus();
 
     // Lock background scroll while the dialog is open.
     const previousOverflow = document.body.style.overflow;
@@ -52,7 +73,10 @@ export default function Dialog({
 
     return () => {
       document.body.style.overflow = previousOverflow;
-      previouslyFocused.current?.focus?.();
+      const toRestore = previouslyFocused.current;
+      if (toRestore && typeof toRestore.focus === "function" && toRestore.isConnected) {
+        toRestore.focus();
+      }
     };
   }, [isOpen]);
 
@@ -63,6 +87,7 @@ export default function Dialog({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopPropagation();
+        event.preventDefault();
         onClose();
         return;
       }
@@ -72,27 +97,22 @@ export default function Dialog({
       const panel = panelRef.current;
       if (!panel) return;
 
-      const focusable = Array.from(
-        panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
-      ).filter((el) => el.offsetParent !== null);
+      const focusable = getFocusableElements(panel);
 
       if (focusable.length === 0) {
         event.preventDefault();
+        panel.focus();
         return;
       }
 
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      const active = document.activeElement;
+      const active = document.activeElement as HTMLElement | null;
 
-      if (event.shiftKey && active === first) {
+      if (event.shiftKey && (active === first || active === panel || !panel.contains(active))) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && active === last) {
-        event.preventDefault();
-        first.focus();
-      } else if (!panel.contains(active)) {
-        // Focus escaped the dialog (e.g. a nested dialog closed); pull it back in.
+      } else if (!event.shiftKey && (active === last || !panel.contains(active))) {
         event.preventDefault();
         first.focus();
       }
@@ -115,9 +135,10 @@ export default function Dialog({
     >
       <div
         ref={panelRef}
-        role="dialog"
+        role={role}
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={ariaDescribedBy}
         tabIndex={-1}
         className={className}
       >

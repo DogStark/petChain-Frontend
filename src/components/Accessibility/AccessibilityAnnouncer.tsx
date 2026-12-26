@@ -71,19 +71,21 @@ export function AccessibilityAnnouncer({ announcement }: AccessibilityAnnouncerP
         role="status"
         aria-live="polite"
         aria-atomic="true"
+        className="sr-only"
         style={visuallyHidden}
         data-testid="accessibility-announcer-polite"
       >
-        {politeMessage}
+        {politeMessage ? <p>{politeMessage}</p> : null}
       </div>
       <div
         role="alert"
         aria-live="assertive"
         aria-atomic="true"
+        className="sr-only"
         style={visuallyHidden}
         data-testid="accessibility-announcer-assertive"
       >
-        {assertiveMessage}
+        {assertiveMessage ? <p>{assertiveMessage}</p> : null}
       </div>
     </>
   );

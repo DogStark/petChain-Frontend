@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useId } from 'react';
 import { UploadCloud, File, X, CheckCircle2, AlertCircle } from 'lucide-react';
 import Dialog from '@/components/ui/Dialog';
 import { useAnnouncement } from '@/hooks/useAnnouncement';
@@ -115,58 +115,35 @@ export default function UploadModal({ onClose }: UploadModalProps) {
   ].join(' ');
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="upload-modal-title"
-      aria-describedby={error ? errorId : undefined}
     <Dialog
       isOpen
       onClose={onClose}
       titleId="upload-modal-title"
+      ariaDescribedBy={error ? errorId : undefined}
       className="bg-white rounded-3xl shadow-2xl p-6 md:p-8 w-full max-w-md relative animate-fade-in"
     >
+      {/* Close button */}
       <button
+        type="button"
         onClick={onClose}
         aria-label="Close upload dialog"
-        className="touch-target absolute top-2 right-2 text-gray-400 hover:text-gray-700 transition-colors"
+        className="touch-target absolute top-2 right-2 text-gray-500 hover:text-gray-700 transition-colors rounded-lg"
       >
         <X className="w-6 h-6" aria-hidden="true" />
       </button>
 
+      {/* Title */}
       <h2 id="upload-modal-title" className="text-2xl font-bold text-blue-900 mb-2">
         Upload Results
       </h2>
       <p className="text-gray-600 mb-6 text-sm">
-        Upload your pet&apos;s official lab report PDF to automatically
-        extract and store results securely.
+        Upload your pet&apos;s official lab report {ALLOWED_EXTENSIONS_LABEL} to automatically
+        extract and store results securely on the blockchain.
+        <br />
+        <span className="text-gray-600">
+          Maximum size: {MAX_FILE_SIZE_MB} MB. Only {ALLOWED_EXTENSIONS_LABEL} files accepted.
+        </span>
       </p>
-      <div
-        className="bg-white rounded-3xl shadow-2xl p-6 md:p-8 w-full max-w-md relative animate-fade-in"
-        role="document"
-      >
-        {/* Close button */}
-        <button
-          onClick={onClose}
-          aria-label="Close upload dialog"
-          className="absolute top-4 right-4 text-gray-400 hover:text-gray-700 transition-colors"
-        >
-          <X className="w-6 h-6" aria-hidden="true" />
-        </button>
-
-        {/* Title */}
-        <h2 id="upload-modal-title" className="text-2xl font-bold text-blue-900 mb-2">
-          Upload Results
-        </h2>
-        <p className="text-gray-600 mb-6 text-sm">
-          Upload your pet&apos;s official lab report {ALLOWED_EXTENSIONS_LABEL} to automatically
-          extract and store results securely on the blockchain.
-          <br />
-          <span className="text-gray-400">
-            Maximum size: {MAX_FILE_SIZE_MB} MB. Only {ALLOWED_EXTENSIONS_LABEL} files accepted.
-          </span>
-        </p>
 
         {isSuccess ? (
           /* ---- Success state ---- */

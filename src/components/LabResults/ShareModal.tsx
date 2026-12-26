@@ -1,8 +1,6 @@
-import React, { useState } from "react";
-import { Share2, Link, Mail, CheckCircle2, X } from "lucide-react";
-import Dialog from "@/components/ui/Dialog";
 import React, { useState } from 'react';
 import { Share2, Link, Mail, CheckCircle2, X } from 'lucide-react';
+import Dialog from '@/components/ui/Dialog';
 
 interface ShareModalProps {
   onClose: () => void;
@@ -39,47 +37,25 @@ export default function ShareModal({ onClose }: ShareModalProps) {
       className="bg-white rounded-3xl shadow-2xl p-6 md:p-8 w-full max-w-md relative animate-fade-in"
     >
       <button
+        type="button"
         onClick={onClose}
         aria-label="Close share dialog"
-        className="touch-target absolute top-2 right-2 text-gray-400 hover:text-gray-700 transition-colors"
+        className="touch-target absolute top-2 right-2 text-gray-500 hover:text-gray-700 transition-colors rounded-lg"
       >
         <X className="w-6 h-6" aria-hidden="true" />
       </button>
 
       <div className="flex items-center gap-3 mb-6">
-        <div className="p-3 bg-pink-100 text-pink-600 rounded-full">
-          <Share2 className="w-6 h-6" />
+        <div className="p-3 bg-pink-100 text-pink-700 rounded-full">
+          <Share2 className="w-6 h-6" aria-hidden="true" />
         </div>
         <div>
           <h2 id="share-modal-title" className="text-2xl font-bold text-blue-900">
             Share Results
           </h2>
-            <p className="text-sm text-gray-500">
-              Securely send these lab results to a vet.
-            </p>
-      <div
-        className="bg-white rounded-3xl shadow-2xl p-6 md:p-8 w-full max-w-md relative animate-fade-in"
-        role="document"
-      >
-        <button
-          onClick={onClose}
-          aria-label="Close share dialog"
-          className="absolute top-4 right-4 text-gray-400 hover:text-gray-700 transition-colors"
-        >
-          <X className="w-6 h-6" aria-hidden="true" />
-        </button>
-
-        <div className="flex items-center gap-3 mb-6">
-          <div className="p-3 bg-pink-100 text-pink-600 rounded-full">
-            <Share2 className="w-6 h-6" />
-          </div>
-          <div>
-            <h2 id="share-modal-title" className="text-2xl font-bold text-blue-900">
-              Share Results
-            </h2>
-            <p className="text-sm text-gray-500">Securely send these lab results to a vet.</p>
-          </div>
+          <p className="text-sm text-gray-600">Securely send these lab results to a vet.</p>
         </div>
+      </div>
 
         {isSuccess ? (
           <div className="flex flex-col items-center justify-center py-6 text-center">

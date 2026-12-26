@@ -10,6 +10,7 @@ export default function About() {
       </Head>
       
       {/* Hero Section */}
+      <main id="main-content" className="flex-1">
       <section className="flex flex-col items-center justify-center py-16 px-4 text-center">
         <h1 className="text-5xl md:text-6xl font-extrabold text-blue-700 mb-4 drop-shadow-sm">
           About PetChain
@@ -81,13 +82,14 @@ export default function About() {
           <div>
             <h3 className="font-bold text-gray-900 mb-2">Contact</h3>
             <p><a href="mailto:hello@petchain.local" className="text-blue-600 hover:underline">hello@petchain.local</a></p>
-            <p className="text-sm text-gray-500 mt-1">Response time: ~24 hours</p>
+            <p className="text-sm text-gray-600 mt-1">Response time: ~24 hours</p>
           </div>
         </div>
       </section>
+      </main>
 
       {/* Footer */}
-      <footer className="text-center text-gray-500 py-6 mt-auto">
+      <footer className="text-center text-gray-700 py-6 mt-auto">
         <div className="flex flex-col md:flex-row items-center justify-center gap-4">
           <Link href="/" className="hover:text-blue-600">← Back to Home</Link>
           <span>© 2024 PetChain. MIT License.</span>
