@@ -25,7 +25,7 @@
     "@playwright/test": "^1.45.1",
     "@storybook/addon-essentials": "^8.2.6",
     "@storybook/addon-interactions": "^8.2.6",
-    "@storybook/addon-links": "^8.2.6",
+    "@storybook/addon-links": "^11.1.0",
     "@storybook/blocks": "^8.2.6",
     "@storybook/react": "^8.2.6",
     "@storybook/react-vite": "^8.2.6",
