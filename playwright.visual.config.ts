@@ -65,19 +65,19 @@ export default defineConfig({
   ],
   /**
    * Threshold applied to all toHaveScreenshot() calls unless overridden.
-   * 0.01 = 1% of pixels may differ — tight enough to catch layout regressions
-   * while tolerating sub-pixel anti-aliasing differences across platforms.
+   * 0.001 = a diff of more than 0.1% of pixels fails the run (#1652).
    */
   expect: {
     toHaveScreenshot: {
-      maxDiffPixelRatio: 0.01,
+      maxDiffPixelRatio: 0.001,
       animations: 'disabled',
     },
   },
   webServer: {
     command: 'npm run dev',
     url: 'http://localhost:3000',
-    reuseExistingServer: !process.env.CI,
+    // CI starts the production build itself before running the tests (#1652).
+    reuseExistingServer: true,
     timeout: 120_000,
   },
 });

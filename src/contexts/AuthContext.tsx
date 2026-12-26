@@ -569,6 +569,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
   const logout = async () => {
     clearTokenRefresh();
+    // Remove this browser's push subscription while still authenticated (#1654).
+    try {
+      const { removePushSubscriptionOnLogout } = await import('../lib/pushSubscription');
+      await removePushSubscriptionOnLogout(state.user?.id);
+    } catch {
+      // never block logout on push cleanup
+    }
     try {
       if (state.tokens?.refreshToken) {
         await authFetch(`${API_BASE_URL}/auth/logout`, {

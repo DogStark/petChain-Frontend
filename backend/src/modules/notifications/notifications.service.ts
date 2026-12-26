@@ -6,6 +6,7 @@ import {
   forwardRef,
   Inject,
 } from '@nestjs/common';
+import { normalizePagination, toPaginated } from '../../common/pagination/pagination';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
 import {
@@ -121,8 +122,8 @@ export class NotificationsService {
       .createQueryBuilder('n')
       .where('n.userId = :userId', { userId })
       .orderBy('n.createdAt', 'DESC')
-      .skip((page - 1) * limit)
-      .take(limit);
+      .skip(normalizePagination({ page, limit }).skip)
+      .take(normalizePagination({ page, limit }).limit);
 
     if (category) qb.andWhere('n.category = :category', { category });
     if (isRead !== undefined) qb.andWhere('n.isRead = :isRead', { isRead });
@@ -132,7 +133,8 @@ export class NotificationsService {
       where: { userId, isRead: false },
     });
 
-    return { data, total, unreadCount };
+    const window = normalizePagination({ page, limit });
+    return { ...toPaginated(data, total, window), unreadCount };
   }
 
   async findOne(id: string, userId: string): Promise<Notification> {

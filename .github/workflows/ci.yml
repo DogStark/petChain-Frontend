@@ -192,6 +192,30 @@ jobs:
           path: frontend/playwright-report/
           retention-days: 7
 
+  lost-pet-e2e:
+    name: Lost Pet Flow E2E
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      # Report lost -> community alert -> sighting -> marked found (#1647).
+      - name: Run lost pet lifecycle E2E tests
+        run: npx jest --config ./test/jest-e2e.json --runInBand test/lost-pet-flow.e2e-spec.ts
+
   emergency-profile-performance:
     name: Emergency Profile Performance Budget
     runs-on: ubuntu-latest

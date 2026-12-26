@@ -556,9 +556,15 @@ export class AuthService {
     user: User,
     deviceFingerprint: string,
   ): Promise<{ accessToken: string; refreshToken: string }> {
+    // Bind the access token to the device session (#1651) so revoking the
+    // session from the device-management page invalidates it immediately.
+    const session = await this.sessionRepository.findOne({
+      where: { userId: user.id, deviceFingerprint },
+    });
     const payload: JwtPayload = {
       sub: user.id,
       email: user.email,
+      ...(session ? { sid: session.id } : {}),
     };
 
     // Parse duration string to seconds
@@ -648,6 +654,8 @@ export class AuthService {
       existingSession.lastActivityAt = new Date();
       existingSession.ipAddress = deviceFingerprintData.ipAddress;
       existingSession.userAgent = deviceFingerprintData.userAgent;
+      existingSession.city = deviceFingerprintData.city ?? null;
+      existingSession.country = deviceFingerprintData.country ?? null;
       await this.sessionRepository.save(existingSession);
     } else {
       // Create new session
@@ -662,6 +670,8 @@ export class AuthService {
         deviceFingerprint,
         ipAddress: deviceFingerprintData.ipAddress,
         userAgent: deviceFingerprintData.userAgent,
+        city: deviceFingerprintData.city ?? null,
+        country: deviceFingerprintData.country ?? null,
         lastActivityAt: new Date(),
       });
       await this.sessionRepository.save(newSession);

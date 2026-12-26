@@ -27,6 +27,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 
 import { notificationsAPI } from '@/lib/api/notificationsAPI';
 import { getFirebaseMessaging } from '@/lib/firebase';
+import { forgetPushToken, rememberPushToken } from '@/lib/pushSubscription';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -144,6 +145,8 @@ export function usePushNotifications(
           token: newToken,
           platform: 'web',
         });
+        // Remembered so logout can remove this device's subscription (#1654).
+        rememberPushToken(newToken);
       }
 
       setFcmToken(newToken);
@@ -266,6 +269,7 @@ export function usePushNotifications(
 
     // Always clear local state, even when the server call fails.
     setFcmToken(null);
+    forgetPushToken();
 
     // Clear the messaging ref so the SW listener becomes a no-op.
     messagingRef.current = null;

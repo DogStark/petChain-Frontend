@@ -13,10 +13,11 @@ import {
   sortableKeyboardCoordinates,
   rectSortingStrategy,
 } from '@dnd-kit/sortable';
-import { ChevronLeft, ChevronRight, ImageIcon, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Columns2, ImageIcon, X } from 'lucide-react';
 import { PhotoCard } from './PhotoCard';
+import { PhotoComparison } from './PhotoComparison';
 import { useAnnouncement } from '@/hooks/useAnnouncement';
-import type { PetPhoto } from '@/lib/api/petPhotosAPI';
+import type { PetPhoto, PhotoMetadataUpdate } from '@/lib/api/petPhotosAPI';
 import styles from './PetPhotos.module.css';
 
 interface PhotoGalleryProps {
@@ -24,6 +25,7 @@ interface PhotoGalleryProps {
   onSetPrimary: (photoId: string) => void;
   onDelete: (photoId: string) => void;
   onReorder: (photoIds: string[]) => void;
+  onUpdateMetadata?: (photoId: string, metadata: PhotoMetadataUpdate) => Promise<boolean>;
 }
 
 export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
@@ -31,9 +33,31 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
   onSetPrimary,
   onDelete,
   onReorder,
+  onUpdateMetadata,
 }) => {
   const { announce } = useAnnouncement();
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [compareMode, setCompareMode] = useState(false);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [comparing, setComparing] = useState(false);
+
+  const toggleCompareMode = () => {
+    setCompareMode((on) => !on);
+    setCompareIds([]);
+    setComparing(false);
+  };
+
+  /** Keep at most two selections; picking a third replaces the oldest. */
+  const toggleCompareSelection = (photoId: string) => {
+    setCompareIds((ids) => {
+      if (ids.includes(photoId)) return ids.filter((id) => id !== photoId);
+      return [...ids, photoId].slice(-2);
+    });
+  };
+
+  const comparePhotos = compareIds
+    .map((id) => photos.find((p) => p.id === id))
+    .filter(Boolean) as PetPhoto[];
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -123,6 +147,34 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
   return (
     <>
       <div className={styles.gallerySection}>
+        {photos.length >= 2 && (
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleCompareMode}
+              aria-pressed={compareMode}
+              className={styles.cardActionBtn}
+            >
+              <Columns2 size={14} aria-hidden="true" />
+              {compareMode ? 'Done comparing' : 'Compare photos'}
+            </button>
+            {compareMode && (
+              <>
+                <span className="text-sm text-gray-600" aria-live="polite">
+                  {comparePhotos.length}/2 selected — pick a before and an after photo
+                </span>
+                <button
+                  type="button"
+                  disabled={comparePhotos.length !== 2}
+                  onClick={() => setComparing(true)}
+                  className={styles.cardActionBtn}
+                >
+                  View side by side
+                </button>
+              </>
+            )}
+          </div>
+        )}
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
           <SortableContext items={photos.map((p) => p.id)} strategy={rectSortingStrategy}>
             <div className={styles.galleryGrid}>
@@ -137,12 +189,23 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({
                   onMoveUp={() => movePhoto(index, -1)}
                   onMoveDown={() => movePhoto(index, 1)}
                   onOpenLightbox={() => openLightbox(index)}
+                  onUpdateMetadata={onUpdateMetadata}
+                  compareMode={compareMode}
+                  selectedForCompare={compareIds.includes(photo.id)}
+                  onToggleCompare={() => toggleCompareSelection(photo.id)}
                 />
               ))}
             </div>
           </SortableContext>
         </DndContext>
       </div>
+
+      {comparing && comparePhotos.length === 2 && (
+        <PhotoComparison
+          photos={[comparePhotos[0], comparePhotos[1]]}
+          onClose={() => setComparing(false)}
+        />
+      )}
 
       {/* Lightbox overlay (issue #1391) */}
       {activeLightboxPhoto !== null && (

@@ -47,6 +47,16 @@ export class NotificationSetting {
   @Column({ type: 'boolean', default: true })
   system: boolean;
 
+  // ── Browser push (Web Push) per category (#1654) ──────────────────────────
+  @Column({ type: 'boolean', default: true })
+  pushAppointmentReminders: boolean;
+
+  @Column({ type: 'boolean', default: true })
+  pushSecurityAlerts: boolean;
+
+  @Column({ type: 'boolean', default: true })
+  pushLostPetAlerts: boolean;
+
   @CreateDateColumn()
   createdAt: Date;
 

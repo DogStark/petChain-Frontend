@@ -28,6 +28,7 @@ import AccessibilityAnnouncer from "@/components/Accessibility/AccessibilityAnno
 import KeyboardShortcutsHelp from "@/components/KeyboardShortcutsHelp";
 import { useWebVitals } from "@/hooks/useWebVitals";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
+import ImpersonationBanner from "@/components/Admin/ImpersonationBanner";
 import { buildReport, sendToAnalytics, sendToGoogleAnalytics, getRating } from "@/lib/webVitalsReporter";
 
 export type NextPageWithLayout<P = {}, IP = P> = NextPage<P, IP> & {
@@ -220,6 +221,8 @@ export default function App({ Component, pageProps }: AppPropsWithLayout) {
   return (
     <I18nProvider>
     <AuthProvider>
+      {/* Persistent while an admin is impersonating a user (#1645) */}
+      <ImpersonationBanner />
       <FirstLoginPushPrompt />
       <ThemeProvider>
         <DataModeProvider>

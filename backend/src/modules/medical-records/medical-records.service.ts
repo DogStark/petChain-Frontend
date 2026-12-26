@@ -1,3 +1,5 @@
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { ClinicDomainEvent, MedicalRecordEventPayload } from '../vet-clinics/webhooks/clinic-webhook-events';
 import {
   Injectable,
   NotFoundException,
@@ -5,6 +7,7 @@ import {
   ForbiddenException,
   Optional,
 } from '@nestjs/common';
+import { normalizePagination, Paginated, PaginationQueryDto, toPaginated } from '../../common/pagination/pagination';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, ILike, FindOptionsWhere } from 'typeorm';
 import * as QRCode from 'qrcode';
@@ -37,6 +40,7 @@ export class MedicalRecordsService {
     private readonly versionRepository: Repository<RecordVersion>,
     private readonly auditService: AuditService,
     @Optional() private readonly hashAnchoringService?: HashAnchoringService,
+    @Optional() private readonly events?: EventEmitter2,
   ) {}
 
   async create(
@@ -70,7 +74,51 @@ export class MedicalRecordsService {
     // Queue blockchain anchor (fire-and-forget)
     this.hashAnchoringService?.queueAnchor(savedRecord.id).catch(() => null);
 
+    // Notify clinic integrations (webhooks, #1648).
+    const recordEvent: MedicalRecordEventPayload = {
+      medicalRecordId: savedRecord.id,
+      petId: savedRecord.petId,
+      vetId: savedRecord.vetId ?? null,
+      recordType: savedRecord.recordType,
+      visitDate: savedRecord.visitDate,
+    };
+    try {
+      this.events?.emit(ClinicDomainEvent.MEDICAL_RECORD_CREATED, recordEvent);
+    } catch {
+      // Integrations must never break record creation.
+    }
+
     return this.findOne(savedRecord.id);
+  }
+
+  /** Paginated list (#1653): ?page=&limit= or ?after=, default 20, max 100. */
+  async findPaginated(
+    query: PaginationQueryDto,
+    petId?: string,
+    recordType?: RecordType,
+    startDate?: string,
+    endDate?: string,
+  ): Promise<Paginated<MedicalRecord>> {
+    const window = normalizePagination(query);
+    const qb = this.medicalRecordRepository
+      .createQueryBuilder('record')
+      .leftJoinAndSelect('record.pet', 'pet')
+      .leftJoinAndSelect('record.vet', 'vet')
+      .leftJoinAndSelect('record.verifiedByVet', 'verifiedByVet')
+      .orderBy('record.visitDate', 'DESC')
+      .addOrderBy('record.id', 'ASC');
+
+    if (petId) qb.andWhere('record.petId = :petId', { petId });
+    if (recordType) qb.andWhere('record.recordType = :recordType', { recordType });
+    if (startDate && endDate) {
+      qb.andWhere('record.visitDate BETWEEN :startDate AND :endDate', {
+        startDate: new Date(startDate),
+        endDate: new Date(endDate),
+      });
+    }
+
+    const [data, total] = await qb.skip(window.skip).take(window.limit).getManyAndCount();
+    return toPaginated(data, total, window);
   }
 
   async findAll(

@@ -1,8 +1,11 @@
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { ClinicDomainEvent, PetSharedEventPayload } from '../vet-clinics/webhooks/clinic-webhook-events';
 import {
   BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, In, Repository, SelectQueryBuilder } from 'typeorm';
@@ -23,11 +26,12 @@ export interface PaginatedPetsResult {
   limit: number;
   total: number;
   totalPages: number;
+  hasNextPage: boolean;
 }
 
 @Injectable()
 export class PetsService {
-  private readonly defaultLimit = 10;
+  private readonly defaultLimit = 20;
   private readonly maxLimit = 100;
 
   constructor(
@@ -37,7 +41,23 @@ export class PetsService {
     private readonly petShareRepository: Repository<PetShare>,
     private readonly usersService: UsersService,
     private readonly cacheService: CacheService,
+    @Optional() private readonly events?: EventEmitter2,
   ) {}
+
+  /** Notifies clinic integrations that a pet was shared (webhooks, #1648). */
+  private emitPetShared(share: PetShare): PetShare {
+    const payload: PetSharedEventPayload = {
+      petId: share.petId,
+      sharedWithUserId: share.sharedWithUserId,
+      canEdit: share.canEdit,
+    };
+    try {
+      this.events?.emit(ClinicDomainEvent.PET_SHARED, payload);
+    } catch {
+      // Integrations must never break sharing.
+    }
+    return share;
+  }
 
   async create(ownerId: string, createPetDto: CreatePetDto): Promise<Pet> {
     const { microchipId, microchipNumber, ...rest } = createPetDto;
@@ -101,6 +121,7 @@ export class PetsService {
       limit,
       total,
       totalPages: Math.ceil(total / limit) || 1,
+      hasNextPage: page * limit < total,
     };
   }
 
@@ -139,6 +160,7 @@ export class PetsService {
       limit,
       total,
       totalPages: Math.ceil(total / limit) || 1,
+      hasNextPage: page * limit < total,
     };
   }
 
@@ -265,7 +287,7 @@ export class PetsService {
       existing.isActive = true;
       existing.canEdit = !!dto.canEdit;
       existing.sharedByUserId = ownerId;
-      return await this.petShareRepository.save(existing);
+      return this.emitPetShared(await this.petShareRepository.save(existing));
     }
 
     const share = this.petShareRepository.create({
@@ -276,7 +298,7 @@ export class PetsService {
       isActive: true,
     });
 
-    return await this.petShareRepository.save(share);
+    return this.emitPetShared(await this.petShareRepository.save(share));
   }
 
   async unsharePetWithFamily(

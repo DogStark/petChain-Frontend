@@ -463,6 +463,27 @@ describe("LocationMap", () => {
   });
 
   describe("Accessibility", () => {
+    it("supports an announced, filterable keyboard-accessible list view", async () => {
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+      render(<LocationMap locations={mockLocations} />);
+      await user.click(screen.getByRole("button", { name: "List view" }));
+
+      expect(screen.queryByRole("region", { name: /clinic location map/i })).not.toBeInTheDocument();
+      expect(screen.getByText(/list view selected/i)).toHaveAttribute("role", "status");
+      expect(screen.getByRole("list", { name: /clinic locations/i })).toBeInTheDocument();
+
+      const filter = screen.getByRole("searchbox", { name: /filter locations/i });
+      await user.type(filter, "Animal Care");
+
+      expect(screen.getByText("Animal Care Clinic")).toBeInTheDocument();
+      expect(screen.queryByText("Pawfect Health Center")).not.toBeInTheDocument();
+      const clinicButton = screen.getByRole("button", { name: /select animal care clinic/i });
+      clinicButton.focus();
+      await user.keyboard("{Enter}");
+      expect(clinicButton).toHaveFocus();
+      expect(clinicButton).toHaveAttribute("aria-expanded", "true");
+    });
+
     it("has proper ARIA labels for regions", () => {
       render(<LocationMap locations={mockLocations} />);
 

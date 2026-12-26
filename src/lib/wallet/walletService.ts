@@ -313,6 +313,54 @@ export class WalletService {
     return this.normalizeBroadcastResult(result);
   }
 
+  // ─── Trustlines (#1650) ────────────────────────────────────────────────────────
+
+  /**
+   * Adds (or updates the limit of) a trustline so the wallet can hold an asset.
+   * `limit` is optional; Stellar uses the maximum when omitted.
+   */
+  async addTrustline(
+    wallet: WalletAccount,
+    pin: string,
+    assetCode: string,
+    issuer: string,
+    limit?: string
+  ): Promise<BroadcastResult> {
+    if (!isWalletNetworkActive(wallet.network)) {
+      throw new Error(
+        `Cannot change trustlines for a ${wallet.network} wallet while the app is configured for ${getStellarNetwork()}.`
+      );
+    }
+    const code = assetCode.trim();
+    if (!/^[a-zA-Z0-9]{1,12}$/.test(code)) {
+      throw new Error('Asset code must be 1–12 letters or digits.');
+    }
+    if (!StellarSdk.StrKey.isValidEd25519PublicKey(issuer.trim())) {
+      throw new Error('Issuer must be a valid Stellar public key (G...).');
+    }
+
+    const secretKey = await this.decryptKey(wallet, pin);
+    const keypair = StellarSdk.Keypair.fromSecret(secretKey);
+    const server = this.getServerFor(wallet.network);
+    const account = await server.loadAccount(wallet.publicKey);
+
+    const transaction = new StellarSdk.TransactionBuilder(account, {
+      fee: StellarSdk.BASE_FEE,
+      networkPassphrase: getNetworkPassphrase(wallet.network),
+    })
+      .addOperation(
+        StellarSdk.Operation.changeTrust({
+          asset: new StellarSdk.Asset(code, issuer.trim()),
+          ...(limit ? { limit } : {}),
+        })
+      )
+      .setTimeout(30)
+      .build();
+    transaction.sign(keypair);
+    const result = (await server.submitTransaction(transaction)) as StellarSubmitTransactionResponse;
+    return this.normalizeBroadcastResult(result);
+  }
+
   // ─── Multi-Signature Setup ────────────────────────────────────────────────────
 
   async setupMultiSig(
@@ -490,7 +538,15 @@ export class WalletService {
       throw new Error('Friendbot is only available on Testnet.');
     }
     const friendbotUrl = getNetworkConfigFor('TESTNET').friendbotUrl;
-    const res = await fetch(`${friendbotUrl}?addr=${encodeURIComponent(publicKey)}`);
+    let res: Response;
+    try {
+      res = await fetch(`${friendbotUrl}?addr=${encodeURIComponent(publicKey)}`);
+    } catch {
+      throw new Error('Friendbot is unavailable right now. Please try again later.');
+    }
+    if (res.status >= 500) {
+      throw new Error('Friendbot is unavailable right now. Please try again later.');
+    }
     if (!res.ok) {
       throw new Error('Friendbot funding failed. The account may already be funded.');
     }

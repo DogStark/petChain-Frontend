@@ -14,6 +14,7 @@ import PetDocumentsManager from '@/components/Pets/PetDocumentsManager';
 import PrescriptionRefillButton from '@/components/Pets/PrescriptionRefillButton';
 import PetIdentityCard from '@/components/PetIdentityCard';
 import PetTransferTimeline from '@/components/Pets/PetTransferTimeline';
+import SitterAccessManager from '@/components/Pets/SitterAccessManager';
 import WeightTrendChart from '@/components/Pets/WeightTrendChart';
 import styles from '@/styles/pages/PetDetailPage.module.css';
 import { getApiBaseUrl } from '@/lib/api/apiBaseUrl';
@@ -479,6 +480,11 @@ export default function PetDetailPage() {
         {/* Pet Photos Section */}
         <div id="pet-photos" className={styles.section}>
           <PetPhotosManager petId={pet.id} onPhotoCountChange={setPhotoCount} />
+        </div>
+
+        {/* Sitter / temporary caregiver access (#1641) */}
+        <div className={styles.section}>
+          <SitterAccessManager petId={pet.id} petName={pet.name} />
         </div>
 
         {/* Pet Documents Section */}

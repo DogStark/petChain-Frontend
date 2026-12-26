@@ -129,4 +129,16 @@ export class UpdateNotificationSettingDto {
   @IsBoolean()
   @IsOptional()
   system?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  pushAppointmentReminders?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  pushSecurityAlerts?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  pushLostPetAlerts?: boolean;
 }

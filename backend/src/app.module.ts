@@ -28,6 +28,7 @@ import { VetClinicsModule } from './modules/vet-clinics/vet-clinics.module';
 import { CertificatesModule } from './modules/certificates/certificates.module';
 import { MedicalRecordsModule } from './modules/medical-records/medical-records.module';
 import { VetsModule } from './modules/vets/vets.module';
+import { TelemedicineModule } from './modules/telemedicine/telemedicine.module';
 import { EmergencyServicesModule } from './modules/emergency-services/emergency-services.module';
 import { AppointmentWaitlistModule } from './modules/appointment-waitlist/appointment-waitlist.module';
 import { SearchModule } from './modules/search/search.module';
@@ -115,6 +116,7 @@ import { ZkpModule } from './modules/zkp/zkp.module';
     CertificatesModule,
     MedicalRecordsModule,
     VetsModule,
+    TelemedicineModule,
     EmergencyServicesModule,
     AppointmentWaitlistModule,
     SearchModule,

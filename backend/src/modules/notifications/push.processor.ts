@@ -6,6 +6,8 @@ import { Repository } from 'typeorm';
 import { FirebaseService } from './firebase.service';
 import { DeviceToken } from './entities/device-token.entity';
 import { Notification } from './entities/notification.entity';
+import { NotificationSetting } from './entities/notification-setting.entity';
+import { deepLinkPath, isPushAllowed } from './push-routing';
 
 @Processor('push-notifications')
 @Injectable()
@@ -16,6 +18,8 @@ export class PushProcessor extends WorkerHost {
     private readonly firebaseService: FirebaseService,
     @InjectRepository(DeviceToken)
     private readonly deviceTokenRepo: Repository<DeviceToken>,
+    @InjectRepository(NotificationSetting)
+    private readonly settingsRepo: Repository<NotificationSetting>,
   ) {
     super();
   }
@@ -25,6 +29,15 @@ export class PushProcessor extends WorkerHost {
     this.logger.log(
       `Processing push notification job for user: ${notification.userId}`,
     );
+
+    // Respect the user's per-category push toggles (#1654).
+    const settings = await this.settingsRepo.findOne({ where: { userId: notification.userId } });
+    if (!isPushAllowed(settings, notification.category)) {
+      this.logger.log(
+        `Push skipped for user ${notification.userId} — ${notification.category} push disabled`,
+      );
+      return;
+    }
 
     // Fetch device tokens for this user
     const tokens = await this.deviceTokenRepo.find({
@@ -56,6 +69,8 @@ export class PushProcessor extends WorkerHost {
     if (notification.actionUrl) {
       fcmData.actionUrl = notification.actionUrl;
     }
+    // Same-site page the service worker opens when the notification is clicked.
+    fcmData.url = deepLinkPath(notification.category, notification.actionUrl);
 
     if (notification.metadata) {
       for (const [key, value] of Object.entries(notification.metadata)) {
